@@ -1,0 +1,29 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <RootNamespace>AutoAlphaLib</RootNamespace>
+    <WarnOn>3517</WarnOn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Ast.fs" />
+    <Compile Include="Numerical.fs" />
+    <Compile Include="ArraySegmentUtils.fs" />
+    <Compile Include="SIMDUtils.fs" />
+    <Compile Include="ReferenceEval.fs" />
+    <Compile Include="SSAEval.fs" />
+    <Compile Include="NextGen.fs" />
+    <Compile Include="Evolution.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FSharp.Collections.ParallelSeq" Version="1.2.0" />
+    <PackageReference Include="FSharp.Core.Faster" Version="1.0.0-pre" />
+    <PackageReference Include="SIMDArray" Version="0.7.2-beta" />
+    <PackageReference Include="Smoosh" Version="1.0.1" />
+    <PackageReference Include="System.Numerics.Tensors" Version="8.0.0" />
+  </ItemGroup>
+  
+</Project>
