@@ -412,16 +412,18 @@ let lookup (m : Map<string * DateTime, AggregateInfo>) (a : Accessor) : float32 
   | AskPriceDiff -> data.AskPriceDiff
   | SpreadAvgs   -> data.SpreadAvgs
 
-open NextGen
+// open NextGen
 
-let l1 = genLevel1 [|"a"|]
-
-l1 |> Array.length |> printfn "%A"
-
-l1 |> nextGen |> Seq.length |> printfn "%A"
+// let l1 = genLevel1 [|"a"|]
+//
+// l1 |> Array.length |> printfn "%A"
+//
+// l1 |> nextGen |> Seq.length |> printfn "%A"
 
 //nums ()
 // |> PSeq.collect (Array.map (fun d -> (d.Ticker, d.Date), d))
 // |> Map.ofSeq
 // |> ignore
 //|> printfn "%A"
+
+combinations 6 |> Seq.length |> printfn "%A"

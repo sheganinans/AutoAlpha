@@ -138,6 +138,39 @@ type Ast =
     | Agg     f -> f.A.Refs
     | Agg2    f -> f.A.Refs + f.B.Refs
     
+  member this.NumberOfRefs : int =
+    match this with
+    | Ref _ -> 1
+    | Const _ -> 0
+    | Trig    f -> f.A.NumberOfRefs
+    | Unary   f -> f.A.NumberOfRefs
+    | Binary  f -> f.A.NumberOfRefs + f.B.NumberOfRefs
+    | Logical f -> f.A.NumberOfRefs + f.B.NumberOfRefs
+    | Math    f -> f.A.NumberOfRefs
+    | Math2   f -> f.A.NumberOfRefs + f.B.NumberOfRefs
+    | Agg     f -> f.A.NumberOfRefs
+    | Agg2    f -> f.A.NumberOfRefs + f.B.NumberOfRefs
+
+  member this.FreshRefs : Ast =
+    let letters n = [| for i in 0..(n-1) -> string (char (int 'A' + i)) |]
+    let mutable new_refs = letters this.NumberOfRefs
+    let rec go (a : Ast) : Ast =
+      match a with
+      | Ref _ ->
+        let r = new_refs[0]
+        new_refs <- new_refs[1..]
+        Ref (Ref.Ref r)
+      | Const _ -> a
+      | Trig    f -> Trig    {| f with A = go f.A |}
+      | Unary   f -> Unary   {| f with A = go f.A |}
+      | Binary  f -> Binary  {| f with A = go f.A; B = go f.B |}
+      | Logical f -> Logical {| f with A = go f.A; B = go f.B |}
+      | Math    f -> Math    {| f with A = go f.A |}
+      | Math2   f -> Math2   {| f with A = go f.A; B = go f.B |}
+      | Agg     f -> Agg     {| f with A = go f.A |}
+      | Agg2    f -> Agg2    {| f with A = go f.A; B = go f.B |}
+    go this
+  
   member this.Consts : string Set =
     match this with
     | Const (Const.Const c) -> Set.singleton c

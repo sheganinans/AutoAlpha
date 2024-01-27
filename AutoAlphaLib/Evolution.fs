@@ -74,5 +74,26 @@ let filterNegNeg (ast : Ast.Ast) : bool =
       | _ -> true
     | _ -> true
   | _ -> true
+  
+let filterSubSame (ast : Ast.Ast) : bool =
+  match ast with
+  | Binary f ->
+    match f.Fn with
+    | Sub -> f.A <> f.B
+    | _ -> true
+  | _ -> true
+
+let rec combinations n =
+  let numbers = [|1..n|]
+  let rec go n =
+    match n with
+    | 0 -> seq {[]}
+    | n ->
+      seq {
+        for combo in go (n - 1) do
+          for num in numbers do
+            yield num :: combo
+      }
+  go n
 
 let optimize (ctx : Ctx) = ()
