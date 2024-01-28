@@ -428,5 +428,17 @@ let lookup (m : Map<string * DateTime, AggregateInfo>) (a : Accessor) : float32 
 
 //combinations 3 |> printfn "%A"
 
-Expr.FreshRefs |> printfn "%A"
+let refs = letters Expr.NumberOfRefs |> Array.map Ref.Ref
+
+Expr.FreshRefs refs |> printfn "%A"
 Expr.NumberOfRefs |> printfn "%A"
+
+let ctx : SSAEval.Ctx =
+  {
+    Refs = Map.empty.Add(Ref.Ref "A", [||]).Add(Ref.Ref "B", [||]).Add(Ref.Ref "C", [||]).Add(Ref.Ref "D", [||])
+    Consts = Map.empty.Add(Const.Const "A", 0f).Add(Const.Const "B", 0f).Add(Const.Const "C", 0f).Add(Const.Const "D", 0f)
+    Fs = Map.empty.Add(F "A", 0f).Add(F "B", 0f).Add(F "C", 0f).Add(F "D", 0f)
+    Ns = Map.empty.Add(N "A", 0).Add(N "B", 0).Add(N "C", 0).Add(N "D", 0)
+  }
+  
+optimize ctx Expr

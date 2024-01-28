@@ -4,23 +4,19 @@ open System
 open AutoAlphaLib.Ast
 open FSharp.Collections.ParallelSeq
 
-let generateRefs (vars : string []) = vars |> Array.map (Ref.Ref >> Ref)
-
-let consts = [|"a"; "b"|] |> Array.map (fun s -> "c_" + s) //|> Array.map (fun n -> (float32 (Math.Pow (10., float n))))
-
-
-
-let fs = [|"a"; "b"|] |> Array.map F
-
-let ns = [|"a"; "b"|] |> Array.map N
+let baseVars = [|"A"; "B"|]
+let generateRefs = baseVars |> Array.map (Ref.Ref >> Ref)
+let consts       = baseVars |> Array.map (Const.Const >> Const)
+let fs           = baseVars |> Array.map F
+let ns           = baseVars |> Array.map N
 
 let cross c1 c2 = Seq.collect (fun e1 -> Seq.map (fun e2 -> (e1, e2)) c2) c1
 
 #nowarn "25"
 
-let genLevel1 (vars : string []) =
-  let refs = generateRefs vars
-  let cs = cross refs (consts |> Array.map (Const.Const >> Const)) |> Array.ofSeq
+let genLevel1 () =
+  let refs = generateRefs
+  let cs = cross refs consts |> Array.ofSeq
   let cs2 = cs |> Array.ofSeq |> Array.map (fun (a,b) -> b,a)
   let crosses = Array.append cs cs2
   
