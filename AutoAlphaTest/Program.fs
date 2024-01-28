@@ -167,18 +167,18 @@ module DUHelper =
 // // test x16
 // // test x17
 //
-// let SubExpr = Binary {| Fn = Add; A = Ref "foo"; B = Const 2f |}
-// let ExtExpr = Agg {|
-//   Fn = ArgMin
-//   N = 200
-//   A = Trig {|
-//     Fn = Sin
-//     A = Binary {|
-//       Fn = Mul
-//       A = Agg {| Fn = Max; N = 200; A = SubExpr |}
-//       B = Agg {| Fn = ArgMax; N = 200; A = SubExpr |} |} |} |}
-// let Expr = Binary {| Fn = Add; A = ExtExpr; B = Trig {| Fn = Sin; A = ExtExpr |} |}
-//   
+let SubExpr = Binary {| Fn = Add; A = Ref (Ref.Ref "R"); B = Const (Const.Const "C") |}
+let ExtExpr = Agg {|
+  Fn = ArgMin
+  N = N "N1"
+  A = Trig {|
+    Fn = Sin
+    A = Binary {|
+      Fn = Mul
+      A = Agg {| Fn = Max; N = N "N2"; A = SubExpr |}
+      B = Agg {| Fn = ArgMax; N = N "N3"; A = SubExpr |} |} |} |}
+let Expr = Binary {| Fn = Add; A = ExtExpr; B = Trig {| Fn = Sin; A = ExtExpr |} |}
+  
 //SSAEval.compile Expr |> SSAEval.eval ctx |> Array.iter (printfn "%A")
 // |> e.Eval ctx |> Array.iter (printf "%0.01f ") // (BinaryFn {| Fn = Add; A = SubExpr; B = SubExpr |})
 //printfn ""
@@ -426,4 +426,7 @@ let lookup (m : Map<string * DateTime, AggregateInfo>) (a : Accessor) : float32 
 // |> ignore
 //|> printfn "%A"
 
-combinations 6 |> Seq.length |> printfn "%A"
+//combinations 3 |> printfn "%A"
+
+Expr.FreshRefs |> printfn "%A"
+Expr.NumberOfRefs |> printfn "%A"

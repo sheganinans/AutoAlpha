@@ -94,6 +94,9 @@ type Const = Const of string
 type F = F of string
 type N = N of string
 
+let private letters n = [| for i in 0..(n-1) -> string (char (int 'A' + i)) |]
+
+
 type Ast =
   | Ref   of Ref
   | Const of Const
@@ -125,9 +128,9 @@ type Ast =
       | Agg     f ->     Agg {| f with A = f.A.Map fn                 |}
       | Agg2    f ->    Agg2 {| f with A = f.A.Map fn; B = f.B.Map fn |}
   
-  member this.Refs : string Set =
+  member this.Refs : Ref Set =
     match this with
-    | Ref (Ref.Ref x) -> Set.singleton x
+    | Ref r -> Set.singleton r
     | Const _ -> Set.empty
     | Trig    f -> f.A.Refs
     | Unary   f -> f.A.Refs
@@ -137,6 +140,45 @@ type Ast =
     | Math2   f -> f.A.Refs + f.B.Refs
     | Agg     f -> f.A.Refs
     | Agg2    f -> f.A.Refs + f.B.Refs
+    
+  member this.Consts : Const Set =
+    match this with
+    | Ref _  -> Set.empty
+    | Const c -> Set.singleton c
+    | Trig    f -> f.A.Consts
+    | Unary   f -> f.A.Consts
+    | Binary  f -> f.A.Consts + f.B.Consts
+    | Logical f -> f.A.Consts + f.B.Consts
+    | Math    f -> f.A.Consts
+    | Math2   f -> f.A.Consts + f.B.Consts
+    | Agg     f -> f.A.Consts
+    | Agg2    f -> f.A.Consts + f.B.Consts
+        
+  member this.Fs : F Set =
+    match this with
+    | Ref _  -> Set.empty
+    | Const _ -> Set.empty
+    | Trig    f -> f.A.Fs
+    | Unary   f -> f.A.Fs
+    | Binary  f -> f.A.Fs + f.B.Fs
+    | Logical f -> f.A.Fs + f.B.Fs
+    | Math    f -> f.A.Fs          + Set.singleton f.F
+    | Math2   f -> f.A.Fs + f.B.Fs + Set.singleton f.F
+    | Agg     f -> f.A.Fs
+    | Agg2    f -> f.A.Fs + f.B.Fs
+    
+  member this.Ns : N Set =
+    match this with
+    | Ref _  -> Set.empty
+    | Const _ -> Set.empty
+    | Trig    f -> f.A.Ns
+    | Unary   f -> f.A.Ns
+    | Binary  f -> f.A.Ns + f.B.Ns
+    | Logical f -> f.A.Ns + f.B.Ns
+    | Math    f -> f.A.Ns
+    | Math2   f -> f.A.Ns + f.B.Ns
+    | Agg     f -> f.A.Ns          + Set.singleton f.N
+    | Agg2    f -> f.A.Ns + f.B.Ns + Set.singleton f.N
     
   member this.NumberOfRefs : int =
     match this with
@@ -151,8 +193,46 @@ type Ast =
     | Agg     f -> f.A.NumberOfRefs
     | Agg2    f -> f.A.NumberOfRefs + f.B.NumberOfRefs
 
+    member this.NumberOfConsts : int =
+      match this with
+      | Ref _ -> 0
+      | Const _ -> 1
+      | Trig    f -> f.A.NumberOfConsts
+      | Unary   f -> f.A.NumberOfConsts
+      | Binary  f -> f.A.NumberOfConsts + f.B.NumberOfConsts
+      | Logical f -> f.A.NumberOfConsts + f.B.NumberOfConsts
+      | Math    f -> f.A.NumberOfConsts
+      | Math2   f -> f.A.NumberOfConsts + f.B.NumberOfConsts
+      | Agg     f -> f.A.NumberOfConsts
+      | Agg2    f -> f.A.NumberOfConsts + f.B.NumberOfConsts
+  
+    member this.NumberOfFs : int =
+      match this with
+      | Ref _ -> 0
+      | Const _ -> 0
+      | Trig    f ->     f.A.NumberOfFs
+      | Unary   f ->     f.A.NumberOfFs
+      | Binary  f ->     f.A.NumberOfFs + f.B.NumberOfFs
+      | Logical f ->     f.A.NumberOfFs + f.B.NumberOfFs
+      | Math    f -> 1 + f.A.NumberOfFs
+      | Math2   f -> 1 + f.A.NumberOfFs + f.B.NumberOfFs
+      | Agg     f ->     f.A.NumberOfFs
+      | Agg2    f ->     f.A.NumberOfFs + f.B.NumberOfFs
+  
+    member this.NumberOfNs : int =
+      match this with
+      | Ref _ -> 0
+      | Const _ -> 0
+      | Trig    f ->     f.A.NumberOfNs
+      | Unary   f ->     f.A.NumberOfNs
+      | Binary  f ->     f.A.NumberOfNs + f.B.NumberOfNs
+      | Logical f ->     f.A.NumberOfNs + f.B.NumberOfNs
+      | Math    f ->     f.A.NumberOfNs
+      | Math2   f ->     f.A.NumberOfNs + f.B.NumberOfNs
+      | Agg     f -> 1 + f.A.NumberOfNs
+      | Agg2    f -> 1 + f.A.NumberOfNs + f.B.NumberOfNs
+  
   member this.FreshRefs : Ast =
-    let letters n = [| for i in 0..(n-1) -> string (char (int 'A' + i)) |]
     let mutable new_refs = letters this.NumberOfRefs
     let rec go (a : Ast) : Ast =
       match a with
@@ -170,16 +250,66 @@ type Ast =
       | Agg     f -> Agg     {| f with A = go f.A |}
       | Agg2    f -> Agg2    {| f with A = go f.A; B = go f.B |}
     go this
-  
-  member this.Consts : string Set =
-    match this with
-    | Const (Const.Const c) -> Set.singleton c
-    | Ref _  -> Set.empty
-    | Trig    f -> f.A.Consts
-    | Unary   f -> f.A.Consts
-    | Binary  f -> f.A.Consts + f.B.Consts
-    | Logical f -> f.A.Consts + f.B.Consts
-    | Math    f -> f.A.Consts
-    | Math2   f -> f.A.Consts + f.B.Consts
-    | Agg     f -> f.A.Consts
-    | Agg2    f -> f.A.Consts + f.B.Consts
+    
+  member this.FreshConsts : Ast =
+    let mutable new_consts = letters this.NumberOfConsts  
+    let rec go (a : Ast) : Ast =
+      match a with
+      | Ref _ -> a
+      | Const _ ->
+        let c = new_consts[0]
+        new_consts <- new_consts[1..]
+        Const (Const.Const c)
+      | Trig    f -> Trig    {| f with A = go f.A |}
+      | Unary   f -> Unary   {| f with A = go f.A |}
+      | Binary  f -> Binary  {| f with A = go f.A; B = go f.B |}
+      | Logical f -> Logical {| f with A = go f.A; B = go f.B |}
+      | Math    f -> Math    {| f with A = go f.A |}
+      | Math2   f -> Math2   {| f with A = go f.A; B = go f.B |}
+      | Agg     f -> Agg     {| f with A = go f.A |}
+      | Agg2    f -> Agg2    {| f with A = go f.A; B = go f.B |}
+    go this
+
+  member this.FreshFs : Ast =
+    let mutable new_fs = letters this.NumberOfFs
+    let rec go (a : Ast) : Ast =
+      match a with
+      | Ref _ -> a
+      | Const _ -> a
+      | Trig    f -> Trig    {| f with A = go f.A |}
+      | Unary   f -> Unary   {| f with A = go f.A |}
+      | Binary  f -> Binary  {| f with A = go f.A; B = go f.B |}
+      | Logical f -> Logical {| f with A = go f.A; B = go f.B |}
+      | Math    f ->
+        let new_f = new_fs[0]
+        new_fs <- new_fs[1..]
+        Math    {| f with F = F new_f; A = go f.A |}
+      | Math2   f ->
+        let new_f = new_fs[0]
+        new_fs <- new_fs[1..]        
+        Math2   {| f with F = F new_f; A = go f.A; B = go f.B |}
+      | Agg     f -> Agg     {| f with A = go f.A |}
+      | Agg2    f -> Agg2    {| f with A = go f.A; B = go f.B |}
+    go this
+
+  member this.FreshNs : Ast =
+    let mutable new_ns = letters this.NumberOfNs
+    let rec go (a : Ast) : Ast =
+      match a with
+      | Ref _ -> a
+      | Const _ -> a
+      | Trig    f -> Trig    {| f with A = go f.A |}
+      | Unary   f -> Unary   {| f with A = go f.A |}
+      | Binary  f -> Binary  {| f with A = go f.A; B = go f.B |}
+      | Logical f -> Logical {| f with A = go f.A; B = go f.B |}
+      | Math    f -> Math    {| f with A = go f.A |}
+      | Math2   f -> Math2   {| f with A = go f.A; B = go f.B |}
+      | Agg     f ->
+        let new_n = new_ns[0]
+        new_ns <- new_ns[1..]     
+        Agg     {| f with N = N new_n; A = go f.A |}
+      | Agg2    f ->
+        let new_n = new_ns[0]
+        new_ns <- new_ns[1..]     
+        Agg2    {| f with N = N new_n; A = go f.A; B = go f.B |}
+    go this
