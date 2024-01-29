@@ -12,16 +12,16 @@ type Bank = int
 
 type SSAAst =
   | Bank  of Bank
-  | Ref   of Ref
-  | Const of Const
-  | TrigFn    of {| Fn :    TrigFn;        A : Bank           |}
-  | UnaryFn   of {| Fn :   UnaryFn;        A : Bank           |}
-  | BinaryFn  of {| Fn :  BinaryFn;        A : Bank; B : Bank |}
-  | LogicalFn of {| Fn : LogicalFn;        A : Bank; B : Bank |}
-  | MathFn    of {| Fn :    MathFn; F : F; A : Bank           |}
-  | Math2Fn   of {| Fn:    Math2Fn; F : F; A : Bank; B : Bank |}
-  | AggFn     of {| Fn :     AggFn; N : N; A : Bank           |}
-  | Agg2Fn    of {| Fn :    Agg2Fn; N : N; A : Bank; B : Bank |}
+  | Ref   of string
+  | Const of float32
+  | TrigFn    of {| Fn :    TrigFn;              A : Bank           |}
+  | UnaryFn   of {| Fn :   UnaryFn;              A : Bank           |}
+  | BinaryFn  of {| Fn :  BinaryFn;              A : Bank; B : Bank |}
+  | LogicalFn of {| Fn : LogicalFn;              A : Bank; B : Bank |}
+  | MathFn    of {| Fn :    MathFn; F : float32; A : Bank           |}
+  | Math2Fn   of {| Fn:    Math2Fn; F : float32; A : Bank; B : Bank |}
+  | AggFn     of {| Fn :     AggFn; N :  uint32; A : Bank           |}
+  | Agg2Fn    of {| Fn :    Agg2Fn; N :  uint32; A : Bank; B : Bank |}
 
   member this.Banks : Bank Set =
     match this with
@@ -206,10 +206,7 @@ module Array =
 
 type Ctx =
   {
-    Refs   : Map<Ref  , float32 []>
-    Consts : Map<Const, float32>
-    Fs     : Map<F    , float32>
-    Ns     : Map<N    , int>
+    Refs   : Map<string, float32 []>
   }
 
 let toNumRegs prg = (prg |> Array.maxBy fst |> fst) + 1
@@ -223,8 +220,8 @@ let eval (ctx : Ctx) (prg : SSA) =
   for t, x in prg do
     match x with
     | Bank  i -> ret <- i
-    | Ref   s -> mem[t] <- ctx.Refs |> Map.find s
-    | Const c -> vectorWrite mem[t] ctx.Consts[c] // System.Buffer.BlockCopy
+    | Ref   r -> mem[t] <- ctx.Refs |> Map.find r
+    | Const c -> vectorWrite mem[t] c // System.Buffer.BlockCopy
     | TrigFn f ->
       match f.Fn with
       | Sin   -> for i=0 to l-1 do mem[t][i] <-  sin (mem[f.A][i])
@@ -262,17 +259,17 @@ let eval (ctx : Ctx) (prg : SSA) =
       | Or  -> for i=0 to l-1 do mem[t][i] <- if mem[f.A][i] > 0f || mem[f.B][i] > 0f then 1f else 0f
       | And -> for i=0 to l-1 do mem[t][i] <- if mem[f.A][i] > 0f && mem[f.B][i] > 0f then 1f else 0f
     | MathFn f ->
-      let fs = ctx.Fs[f.F]
+      let fs = f.F
       match f.Fn with
       | Pow  -> for i=0 to l-1 do mem[t][i] <- float32 (Math.Pow (float (mem[f.A][i]),      float fs))
       | Root -> for i=0 to l-1 do mem[t][i] <- float32 (Math.Pow (float (mem[f.A][i]), 1. / float fs))
       | Log  -> for i=0 to l-1 do mem[t][i] <- float32 (Math.Log (float (mem[f.A][i]),      float fs))
     | Math2Fn f ->
       match f.Fn with
-      | AddMultiply -> TensorPrimitives.AddMultiply (mem[f.A], mem[f.B], ctx.Fs[f.F], mem[t])
-      | MultiplyAdd -> TensorPrimitives.MultiplyAdd (mem[f.A], mem[f.B], ctx.Fs[f.F], mem[t])
+      | AddMultiply -> TensorPrimitives.AddMultiply (mem[f.A], mem[f.B], f.F, mem[t])
+      | MultiplyAdd -> TensorPrimitives.MultiplyAdd (mem[f.A], mem[f.B], f.F, mem[t])
     | AggFn f ->
-      let n = ctx.Ns[f.N]
+      let n = int f.N
       match f.Fn with
       | Delay  -> for i=0 to l-1 do mem[t][i] <- if i < n then nanf else               mem[f.A][i-n]
       | Delta  -> for i=0 to l-1 do mem[t][i] <- if i < n then nanf else mem[f.A][i] - mem[f.A][i-n]
@@ -301,8 +298,7 @@ let eval (ctx : Ctx) (prg : SSA) =
         for i=0 to l-1 do
           let v = mem[f.A][i]
           mem[t][i] <- 
-            if Single.IsNaN v then if start then nanf else prev
-            else
+            if Single.IsNaN v then (if start then nanf else prev) else
               if start
               then start <- false; prev <- v; v
               else let v = (v * k) + (prev * (1f - k)) in prev <- v; v
@@ -313,8 +309,7 @@ let eval (ctx : Ctx) (prg : SSA) =
         for i=0 to l-1 do
           let v = mem[f.A][i]
           mem[t][i] <- 
-            if v <= 0f then nanf
-            else
+            if v <= 0f then nanf else
               q.Enqueue v
               if not (Single.IsNaN v) then product <- product * v else numNans <- numNans + 1
               if q.Count + numNans > n then
@@ -328,8 +323,7 @@ let eval (ctx : Ctx) (prg : SSA) =
         for i=0 to l-1 do
           let v = mem[f.A][i]
           mem[t][i] <- 
-            if v <= 0f then nanf
-            else
+            if v <= 0f then nanf else
               q.Enqueue v
               if not (Single.IsNaN v) then sum <- sum + (1f / v) else numNans <- numNans + 1
               if q.Count + numNans > n then
@@ -340,7 +334,7 @@ let eval (ctx : Ctx) (prg : SSA) =
       | Norm         -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.Norm         (ReadOnlySpan (mem[f.A], i-(n-1), n))
       | SumOfSquares -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.SumOfSquares (ReadOnlySpan (mem[f.A], i-(n-1), n))
     | Agg2Fn f ->
-      let n = ctx.Ns[f.N]
+      let n = int f.N
       match f.Fn with
       | Covariance       -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.covariance          (ArraySegment (mem[f.A], i-(n-1), n)) (ArraySegment (mem[f.B], i-(n-1), n))
       | Correlation      -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.pearsons            (ArraySegment (mem[f.A], i-(n-1), n)) (ArraySegment (mem[f.B], i-(n-1), n))

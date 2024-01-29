@@ -1,5 +1,6 @@
 module AutoAlphaLib.Ast
 
+open System
 open Microsoft.FSharp.Reflection
 
 type TrigFn =
@@ -89,24 +90,19 @@ let math2s = enums<Math2Fn>
 let aggs = enums<AggFn>
 let agg2s = enums<Agg2Fn>
 
-type Ref = Ref of string
-type Const = Const of string
-type F = F of string
-type N = N of string
-
 let letters n = [| for i in 0..(n-1) -> string (char (int 'A' + i)) |]
 
 type Ast =
-  | Ref   of Ref
-  | Const of Const
-  | Trig    of {| Fn :    TrigFn;        A : Ast          |}
-  | Unary   of {| Fn :   UnaryFn;        A : Ast          |}
-  | Binary  of {| Fn :  BinaryFn;        A : Ast; B : Ast |}
-  | Logical of {| Fn : LogicalFn;        A : Ast; B : Ast |}
-  | Math    of {| Fn :    MathFn; F : F; A : Ast          |}
-  | Math2   of {| Fn :   Math2Fn; F : F; A : Ast; B : Ast |}
-  | Agg     of {| Fn :     AggFn; N : N; A : Ast          |}
-  | Agg2    of {| Fn :    Agg2Fn; N : N; A : Ast; B : Ast |}
+  | Ref   of string
+  | Const of float32
+  | Trig    of {| Fn :    TrigFn;              A : Ast          |}
+  | Unary   of {| Fn :   UnaryFn;              A : Ast          |}
+  | Binary  of {| Fn :  BinaryFn;              A : Ast; B : Ast |}
+  | Logical of {| Fn : LogicalFn;              A : Ast; B : Ast |}
+  | Math    of {| Fn :    MathFn; F : float32; A : Ast          |}
+  | Math2   of {| Fn :   Math2Fn; F : float32; A : Ast; B : Ast |}
+  | Agg     of {| Fn :     AggFn; N :  uint32; A : Ast          |}
+  | Agg2    of {| Fn :    Agg2Fn; N :  uint32; A : Ast; B : Ast |}
   // | LinRegFn  of {| Fn : LinRegFn;  N : int;   A : Ast |}
   // | FFT of int * Ast
   // | Wavelet of int * Ast 
@@ -127,184 +123,41 @@ type Ast =
       | Agg     f ->     Agg {| f with A = f.A.Map fn                 |}
       | Agg2    f ->    Agg2 {| f with A = f.A.Map fn; B = f.B.Map fn |}
   
-  member this.Refs : Ref Set =
+  member this.Size : uint =
     match this with
-    | Ref r -> Set.singleton r
-    | Const _ -> Set.empty
-    | Trig    f -> f.A.Refs
-    | Unary   f -> f.A.Refs
-    | Binary  f -> f.A.Refs + f.B.Refs
-    | Logical f -> f.A.Refs + f.B.Refs
-    | Math    f -> f.A.Refs
-    | Math2   f -> f.A.Refs + f.B.Refs
-    | Agg     f -> f.A.Refs
-    | Agg2    f -> f.A.Refs + f.B.Refs
-    
-  member this.Consts : Const Set =
+    | Ref     _ -> 1u
+    | Const   _ -> 1u
+    | Trig    f -> 1u + f.A.Size
+    | Unary   f -> 1u + f.A.Size
+    | Binary  f -> 1u + f.A.Size + f.B.Size
+    | Logical f -> 1u + f.A.Size + f.B.Size
+    | Math    f -> 2u + f.A.Size
+    | Math2   f -> 2u + f.A.Size + f.B.Size
+    | Agg     f -> 2u + f.A.Size
+    | Agg2    f -> 2u + f.A.Size + f.B.Size
+   
+  member this.Nudgeable : bool =
     match this with
-    | Ref _  -> Set.empty
-    | Const c -> Set.singleton c
-    | Trig    f -> f.A.Consts
-    | Unary   f -> f.A.Consts
-    | Binary  f -> f.A.Consts + f.B.Consts
-    | Logical f -> f.A.Consts + f.B.Consts
-    | Math    f -> f.A.Consts
-    | Math2   f -> f.A.Consts + f.B.Consts
-    | Agg     f -> f.A.Consts
-    | Agg2    f -> f.A.Consts + f.B.Consts
-        
-  member this.Fs : F Set =
+    | Ref _ | Const _ | Trig _ | Unary _ | Binary _ | Logical _ -> false
+    | Math _ | Math2 _ | Agg _ | Agg2 _ -> true
+      
+  member this.OptimizationCandidates (ns : uint32 []) (fs : float32 []) : Ast [] =
     match this with
-    | Ref _  -> Set.empty
-    | Const _ -> Set.empty
-    | Trig    f -> f.A.Fs
-    | Unary   f -> f.A.Fs
-    | Binary  f -> f.A.Fs + f.B.Fs
-    | Logical f -> f.A.Fs + f.B.Fs
-    | Math    f -> f.A.Fs          + Set.singleton f.F
-    | Math2   f -> f.A.Fs + f.B.Fs + Set.singleton f.F
-    | Agg     f -> f.A.Fs
-    | Agg2    f -> f.A.Fs + f.B.Fs
-    
-  member this.Ns : N Set =
+    | Ref _ | Const _ | Trig _ | Unary _ | Binary _ | Logical _ -> [|this|]
+    | Math  fn -> fs |> Array.map (fun f -> Math  {| fn with F = f |})
+    | Math2 fn -> fs |> Array.map (fun f -> Math2 {| fn with F = f |})
+    | Agg   f  -> ns |> Array.map (fun n -> Agg   {| f  with N = n |})
+    | Agg2  f  -> ns |> Array.map (fun n -> Agg2  {| f  with N = n |})
+       
+  member this.Nudge (momentum : float) : Ast =
+    let rnd = Random ()
+    let neg = rnd.NextDouble () > 0.5
+    let f_nudge () = float32 <| (if neg then (~-) else id) (rnd.NextDouble ()) * momentum
+    let n_nudge () =  uint32 <| (if neg then (~-) else id) (rnd.NextDouble ()) * momentum
     match this with
-    | Ref _  -> Set.empty
-    | Const _ -> Set.empty
-    | Trig    f -> f.A.Ns
-    | Unary   f -> f.A.Ns
-    | Binary  f -> f.A.Ns + f.B.Ns
-    | Logical f -> f.A.Ns + f.B.Ns
-    | Math    f -> f.A.Ns
-    | Math2   f -> f.A.Ns + f.B.Ns
-    | Agg     f -> f.A.Ns          + Set.singleton f.N
-    | Agg2    f -> f.A.Ns + f.B.Ns + Set.singleton f.N
-    
-  member this.NumberOfRefs : int =
-    match this with
-    | Ref _ -> 1
-    | Const _ -> 0
-    | Trig    f -> f.A.NumberOfRefs
-    | Unary   f -> f.A.NumberOfRefs
-    | Binary  f -> f.A.NumberOfRefs + f.B.NumberOfRefs
-    | Logical f -> f.A.NumberOfRefs + f.B.NumberOfRefs
-    | Math    f -> f.A.NumberOfRefs
-    | Math2   f -> f.A.NumberOfRefs + f.B.NumberOfRefs
-    | Agg     f -> f.A.NumberOfRefs
-    | Agg2    f -> f.A.NumberOfRefs + f.B.NumberOfRefs
-
-    member this.NumberOfConsts : int =
-      match this with
-      | Ref _ -> 0
-      | Const _ -> 1
-      | Trig    f -> f.A.NumberOfConsts
-      | Unary   f -> f.A.NumberOfConsts
-      | Binary  f -> f.A.NumberOfConsts + f.B.NumberOfConsts
-      | Logical f -> f.A.NumberOfConsts + f.B.NumberOfConsts
-      | Math    f -> f.A.NumberOfConsts
-      | Math2   f -> f.A.NumberOfConsts + f.B.NumberOfConsts
-      | Agg     f -> f.A.NumberOfConsts
-      | Agg2    f -> f.A.NumberOfConsts + f.B.NumberOfConsts
-  
-    member this.NumberOfFs : int =
-      match this with
-      | Ref _ | Const _ -> 0
-      | Trig    f -> f.A.NumberOfFs
-      | Unary   f -> f.A.NumberOfFs
-      | Binary  f -> f.A.NumberOfFs + f.B.NumberOfFs
-      | Logical f -> f.A.NumberOfFs + f.B.NumberOfFs
-      | Math    f -> f.A.NumberOfFs                  + 1
-      | Math2   f -> f.A.NumberOfFs + f.B.NumberOfFs + 1
-      | Agg     f -> f.A.NumberOfFs
-      | Agg2    f -> f.A.NumberOfFs + f.B.NumberOfFs
-  
-    member this.NumberOfNs : int =
-      match this with
-      | Ref _ | Const _ -> 0
-      | Trig    f -> f.A.NumberOfNs
-      | Unary   f -> f.A.NumberOfNs
-      | Binary  f -> f.A.NumberOfNs + f.B.NumberOfNs
-      | Logical f -> f.A.NumberOfNs + f.B.NumberOfNs
-      | Math    f -> f.A.NumberOfNs
-      | Math2   f -> f.A.NumberOfNs + f.B.NumberOfNs
-      | Agg     f -> f.A.NumberOfNs                  + 1
-      | Agg2    f -> f.A.NumberOfNs + f.B.NumberOfNs + 1
-  
-  member this.FreshRefs (new_refs : Ref []) : Ast =
-    let mutable new_refs = new_refs
-    let rec go (a : Ast) : Ast =
-      match a with
-      | Ref _ ->
-        let r = new_refs[0]
-        new_refs <- new_refs[1..]
-        Ref r
-      | Const _ -> a
-      | Trig    f -> Trig    {| f with A = go f.A             |}
-      | Unary   f -> Unary   {| f with A = go f.A             |}
-      | Binary  f -> Binary  {| f with A = go f.A; B = go f.B |}
-      | Logical f -> Logical {| f with A = go f.A; B = go f.B |}
-      | Math    f -> Math    {| f with A = go f.A             |}
-      | Math2   f -> Math2   {| f with A = go f.A; B = go f.B |}
-      | Agg     f -> Agg     {| f with A = go f.A             |}
-      | Agg2    f -> Agg2    {| f with A = go f.A; B = go f.B |}
-    go this
-    
-  member this.FreshConsts (new_consts : Const []) : Ast =
-    let mutable new_consts = new_consts
-    let rec go (a : Ast) : Ast =
-      match a with
-      | Ref _ -> a
-      | Const _ ->
-        let c = new_consts[0]
-        new_consts <- new_consts[1..]
-        Const c
-      | Trig    f -> Trig    {| f with A = go f.A             |}
-      | Unary   f -> Unary   {| f with A = go f.A             |}
-      | Binary  f -> Binary  {| f with A = go f.A; B = go f.B |}
-      | Logical f -> Logical {| f with A = go f.A; B = go f.B |}
-      | Math    f -> Math    {| f with A = go f.A             |}
-      | Math2   f -> Math2   {| f with A = go f.A; B = go f.B |}
-      | Agg     f -> Agg     {| f with A = go f.A             |}
-      | Agg2    f -> Agg2    {| f with A = go f.A; B = go f.B |}
-    go this
-
-  member this.FreshFs (new_fs : F []) : Ast =
-    let mutable new_fs = new_fs
-    let rec go (a : Ast) : Ast =
-      match a with
-      | Ref _ | Const _ -> a
-      | Trig    f -> Trig    {| f with A = go f.A |}
-      | Unary   f -> Unary   {| f with A = go f.A |}
-      | Binary  f -> Binary  {| f with A = go f.A; B = go f.B |}
-      | Logical f -> Logical {| f with A = go f.A; B = go f.B |}
-      | Math    f ->
-        let new_f = new_fs[0]
-        new_fs <- new_fs[1..]
-        Math    {| f with F = new_f; A = go f.A |}
-      | Math2   f ->
-        let new_f = new_fs[0]
-        new_fs <- new_fs[1..]        
-        Math2   {| f with F = new_f; A = go f.A; B = go f.B |}
-      | Agg     f -> Agg     {| f with A = go f.A |}
-      | Agg2    f -> Agg2    {| f with A = go f.A; B = go f.B |}
-    go this
-
-  member this.FreshNs (new_ns : N []) : Ast =
-    let mutable new_ns = new_ns
-    let rec go (a : Ast) : Ast =
-      match a with
-      | Ref _ | Const _ -> a
-      | Trig    f -> Trig    {| f with A = go f.A |}
-      | Unary   f -> Unary   {| f with A = go f.A |}
-      | Binary  f -> Binary  {| f with A = go f.A; B = go f.B |}
-      | Logical f -> Logical {| f with A = go f.A; B = go f.B |}
-      | Math    f -> Math    {| f with A = go f.A |}
-      | Math2   f -> Math2   {| f with A = go f.A; B = go f.B |}
-      | Agg     f ->
-        let n = new_ns[0]
-        new_ns <- new_ns[1..]     
-        Agg     {| f with N = n; A = go f.A |}
-      | Agg2    f ->
-        let n = new_ns[0]
-        new_ns <- new_ns[1..]     
-        Agg2    {| f with N = n; A = go f.A; B = go f.B |}
-    go this
+    | Ref _ | Const _ | Trig _ | Unary _ | Binary _ | Logical _ -> this
+    | Math  fn -> Math  {| fn with F = fn.F + (fn.F * f_nudge ()) |}
+    | Math2 fn -> Math2 {| fn with F = fn.F + (fn.F * f_nudge ()) |}
+    | Agg   fn -> Agg   {| fn with N = fn.N + (fn.N * n_nudge ()) |}
+    | Agg2  fn -> Agg2  {| fn with N = fn.N + (fn.N * n_nudge ()) |}
+       

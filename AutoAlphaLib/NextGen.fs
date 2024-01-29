@@ -5,17 +5,17 @@ open AutoAlphaLib.Ast
 open FSharp.Collections.ParallelSeq
 
 let baseVars = [|"A"; "B"|]
-let generateRefs = baseVars |> Array.map (Ref.Ref >> Ref)
-let consts       = baseVars |> Array.map (Const.Const >> Const)
-let fs           = baseVars |> Array.map F
-let ns           = baseVars |> Array.map N
+let generateRefs = baseVars |> Array.map Ref
+let consts       = [|0f; 1f|] |> Array.map Const
+let fs           = [|0f; 1f|]
+let ns           = [|0u;1u|]
 
 let cross c1 c2 = Seq.collect (fun e1 -> Seq.map (fun e2 -> (e1, e2)) c2) c1
 
 #nowarn "25"
 
-let genLevel1 () =
-  let refs = generateRefs
+let genLevel1 (refs : string []) =
+  let refs = refs |> Array.map Ref
   let cs = cross refs consts |> Array.ofSeq
   let cs2 = cs |> Array.ofSeq |> Array.map (fun (a,b) -> b,a)
   let crosses = Array.append cs cs2
@@ -33,7 +33,7 @@ let genLevel1 () =
   let ls = logicals |> Array.collect (fun f -> ls |> Array.map (fun (Logical l) -> Logical {| l with Fn = f |}))
   
   let crossM = cross fs maths |> Array.ofSeq
-  let ms = refs |> Array.map (fun f -> Math {| Fn = MathFn.Log; F = F ""; A = f |})
+  let ms = refs |> Array.map (fun f -> Math {| Fn = MathFn.Log; F = 0f; A = f |})
   let ms = crossM |> Array.collect (fun (c, f) -> ms |> Array.map (fun (Math m) -> Math {| m with Fn = f; F = c; |}))
   
   let crossWithConst = cross fs crosses |> Array.ofSeq
@@ -66,7 +66,7 @@ let nextGen (prevGen : Ast []) : Ast seq =
   let ls = logicals |> PSeq.collect (fun f -> ls |> Seq.map (fun (Logical l) -> Logical {| l with Fn = f |}))
   
   let crossM = cross fs maths
-  let ms = prevGen |> PSeq.map (fun f -> Math {| Fn = MathFn.Log; F = F ""; A = f |})
+  let ms = prevGen |> PSeq.map (fun f -> Math {| Fn = MathFn.Log; F = 0f; A = f |})
   let ms = crossM |> PSeq.collect (fun (c, f) -> ms |> Seq.map (fun (Math m) -> Math {| m with Fn = f; F = c |}))
   
   let crossWithConst = cross fs crosses
