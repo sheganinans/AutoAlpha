@@ -7,8 +7,8 @@ open FSharp.Collections.ParallelSeq
 let baseVars = [|"A"; "B"|]
 let generateRefs = baseVars |> Array.map Ref
 let consts       = [|0f; 1f|] |> Array.map Const
-let fs           = [|0f; 1f|]
-let ns           = [|0u;1u|]
+let fs = [|0; 1; 2; 3; 4; 5|] |> Array.map (fun n -> float32 (Math.Pow (10., float n)))
+let ns = [|2; 4; 6; 8; 10|] |> Array.map (fun n -> uint32 (n * n))
 
 let cross c1 c2 = Seq.collect (fun e1 -> Seq.map (fun e2 -> (e1, e2)) c2) c1
 

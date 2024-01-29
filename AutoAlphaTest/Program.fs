@@ -236,3 +236,5 @@ let lookup (m : Map<string * DateTime, AggregateInfo>) (a : Accessor) : float32 
   | AskAvgs      -> data.AskAvgs
   | AskPriceDiff -> data.AskPriceDiff
   | SpreadAvgs   -> data.SpreadAvgs
+
+evolve ()

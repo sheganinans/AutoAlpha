@@ -32,7 +32,7 @@ type SSAAst =
     |  BinaryFn f -> [|f.A; f.B|] |> Set.ofArray
     | LogicalFn f -> [|f.A; f.B|] |> Set.ofArray
     |    MathFn f -> f.A |> Set.singleton
-    |   Math2Fn f -> f.A |> Set.singleton
+    |   Math2Fn f -> [|f.A; f.B|] |> Set.ofArray
     |     AggFn f -> f.A |> Set.singleton
     |    Agg2Fn f -> [|f.A; f.B|] |> Set.ofArray
   
@@ -65,13 +65,13 @@ let ssa (ast : Ast.Ast) : SSA =
       , match x with
         | Ast.Ref r -> Ref r
         | Ast.Const c ->  Const c
-        |    Ast.Trig f ->    TrigFn {| f with A = go f.A |}
-        |   Ast.Unary f ->   UnaryFn {| f with A = go f.A |}
+        |    Ast.Trig f ->    TrigFn {| f with A = go f.A             |}
+        |   Ast.Unary f ->   UnaryFn {| f with A = go f.A             |}
         |  Ast.Binary f ->  BinaryFn {| f with A = go f.A; B = go f.B |}
         | Ast.Logical f -> LogicalFn {| f with A = go f.A; B = go f.B |}
-        |    Ast.Math f ->    MathFn {| f with A = go f.A |}
+        |    Ast.Math f ->    MathFn {| f with A = go f.A             |}
         |   Ast.Math2 f ->   Math2Fn {| f with A = go f.A; B = go f.B |}
-        |     Ast.Agg f ->     AggFn {| f with A = go f.A |}
+        |     Ast.Agg f ->     AggFn {| f with A = go f.A             |}
         |    Ast.Agg2 f ->    Agg2Fn {| f with A = go f.A; B = go f.B |}
       ) :: ret
     i
@@ -113,9 +113,10 @@ let contains (r : Bank) (xs : Bank Set []) : bool =
   let mutable i = 0
   let mutable breaker = false
   while not breaker do
-    if       i = xs.Length - 1 then breaker <- true
-    if xs[i] |> Set.contains r then breaker <- true; ret <- true
-    i <- i + 1
+    if xs.Length = 0 then breaker <- true else
+      if       i = xs.Length - 1 then breaker <- true
+      if xs[i] |> Set.contains r then breaker <- true; ret <- true
+      i <- i + 1
   ret
   
 let scopeAnalysis (ssa : SSA) : Usage =

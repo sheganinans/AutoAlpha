@@ -1,6 +1,5 @@
 module AutoAlphaLib.Ast
 
-open System
 open Microsoft.FSharp.Reflection
 
 type TrigFn =
@@ -74,21 +73,20 @@ type Agg2Fn =
   | ProdOfDiff
   | ProdOfSums
   
-  // ???
   // SoftMax
   
 let enums<'a> =
   FSharpType.GetUnionCases typeof<'a>
   |> Array.map (fun caseInfo -> FSharpValue.MakeUnion (caseInfo, [||]) :?> 'a)
 
-let trigs = enums<TrigFn>
-let unaries = enums<UnaryFn>
+let trigs    = enums<TrigFn>
+let unaries  = enums<UnaryFn>
 let binaries = enums<BinaryFn>
 let logicals = enums<LogicalFn>
-let maths = enums<MathFn>
-let math2s = enums<Math2Fn>
-let aggs = enums<AggFn>
-let agg2s = enums<Agg2Fn>
+let maths    = enums<MathFn>
+let math2s   = enums<Math2Fn>
+let aggs     = enums<AggFn>
+let agg2s    = enums<Agg2Fn>
 
 let letters n = [| for i in 0..(n-1) -> string (char (int 'A' + i)) |]
 
@@ -113,7 +111,7 @@ type Ast =
   member this.Map (fn : Ast -> Ast) : Ast =
     fn <|
       match this with
-      | Ref _ | Const _ -> this 
+      | Ref _ | Const _ -> this
       | Trig    f ->    Trig {| f with A = f.A.Map fn                 |}
       | Unary   f ->   Unary {| f with A = f.A.Map fn                 |}
       | Binary  f ->  Binary {| f with A = f.A.Map fn; B = f.B.Map fn |}
@@ -143,21 +141,23 @@ type Ast =
       
   member this.OptimizationCandidates (ns : uint32 []) (fs : float32 []) : Ast [] =
     match this with
-    | Ref _ | Const _ | Trig _ | Unary _ | Binary _ | Logical _ -> [|this|]
+    | Ref _ | Const _ | Trig _ | Unary _ | Binary _ | Logical _ -> failwith "OptimizationCandidates: this should never happen."
     | Math  fn -> fs |> Array.map (fun f -> Math  {| fn with F = f |})
     | Math2 fn -> fs |> Array.map (fun f -> Math2 {| fn with F = f |})
-    | Agg   f  -> ns |> Array.map (fun n -> Agg   {| f  with N = n |})
-    | Agg2  f  -> ns |> Array.map (fun n -> Agg2  {| f  with N = n |})
-       
-  member this.Nudge (momentum : float) : Ast =
-    let rnd = Random ()
-    let neg = rnd.NextDouble () > 0.5
-    let f_nudge () = float32 <| (if neg then (~-) else id) (rnd.NextDouble ()) * momentum
-    let n_nudge () =  uint32 <| (if neg then (~-) else id) (rnd.NextDouble ()) * momentum
-    match this with
-    | Ref _ | Const _ | Trig _ | Unary _ | Binary _ | Logical _ -> this
-    | Math  fn -> Math  {| fn with F = fn.F + (fn.F * f_nudge ()) |}
-    | Math2 fn -> Math2 {| fn with F = fn.F + (fn.F * f_nudge ()) |}
-    | Agg   fn -> Agg   {| fn with N = fn.N + (fn.N * n_nudge ()) |}
-    | Agg2  fn -> Agg2  {| fn with N = fn.N + (fn.N * n_nudge ()) |}
-       
+    | Agg   fn -> ns |> Array.map (fun n -> Agg   {| fn with N = n |})
+    | Agg2  fn -> ns |> Array.map (fun n -> Agg2  {| fn with N = n |})
+
+  member this.Nudge (nudgeBys : float []) : Ast [] =
+    nudgeBys |> Array.collect (fun amt ->
+      match this with
+      | Ref _ | Const _ | Trig _ | Unary _ | Binary _ | Logical _ -> failwith "Nudge: this should never happen."
+      | Math  fn -> [|Math  {| fn with F = float32 (float fn.F + (float fn.F * amt)) |}
+                      Math  {| fn with F = float32 (float fn.F - (float fn.F * amt)) |}|]
+      | Math2 fn -> [|Math2 {| fn with F = float32 (float fn.F + (float fn.F * amt)) |}
+                      Math2 {| fn with F = float32 (float fn.F - (float fn.F * amt)) |}|]
+      | Agg   fn -> [|Agg   {| fn with N =  uint32 (float fn.N + (float fn.N * amt)) |}
+                      Agg   {| fn with N =  uint32 (float fn.N - (float fn.N * amt)) |}|]
+      | Agg2  fn -> [|Agg2  {| fn with N =  uint32 (float fn.N + (float fn.N * amt)) |}
+                      Agg2  {| fn with N =  uint32 (float fn.N - (float fn.N * amt)) |}|])
+    |> Set.ofArray
+    |> Set.toArray
