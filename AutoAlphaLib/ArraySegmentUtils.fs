@@ -63,6 +63,24 @@ let windowed n (array: 'T []) : 'T ArraySegment seq =
   
 [<MethodImpl(MethodImplOptions.AggressiveInlining)>]
 let inline pearsons (a : float32 ArraySegment) (b : float32 ArraySegment) =
+  // let mutable n = 0f
+  // let mutable r = 0f
+  // let mutable meanA = 0f
+  // let mutable meanB = 0f
+  // let mutable varA = 0f
+  // let mutable varB = 0f
+  // for i = 0 to a.Count - 1 do
+  //   let currentA, currentB = a[i], b[i]
+  //   let deltaA = currentA - meanA
+  //   let scaleDeltaA = deltaA / (n + 1f)
+  //   let deltaB = currentB - meanB
+  //   let scaleDeltaB = deltaB / n
+  //   meanA <- meanA + scaleDeltaA
+  //   meanB <- meanB + scaleDeltaB
+  //   varA <- varA + scaleDeltaA * deltaA * (n - 1f)
+  //   varB <- varB + scaleDeltaB * deltaB * (n - 1f)
+  //   r <- r + (deltaA * deltaB * (n - 1f)) / n
+  // r / sqrt (varA * varB)
   if a.Count <> b.Count then raise (Exception "Eval.pearsons: Array segments must be of equal length")
   if a.Count < 2 then raise (Exception "Eval.pearsons: Need at least two data points")
   let mutable aAcc = 0f

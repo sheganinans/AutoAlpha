@@ -4,11 +4,9 @@ open System
 open AutoAlphaLib.Ast
 open FSharp.Collections.ParallelSeq
 
-let baseVars = [|"A"; "B"|]
-let generateRefs = baseVars |> Array.map Ref
-let consts       = [|0f; 1f|] |> Array.map Const
+let consts = [|10f; 50f; 100f|] |> Array.map Const
 let fs = [|0; 1; 2; 3; 4; 5|] |> Array.map (fun n -> float32 (Math.Pow (10., float n)))
-let ns = [|2; 4; 6; 8; 10|] |> Array.map (fun n -> uint32 (n * n))
+let ns = [|2; 4; 6|] |> Array.map (fun n -> uint32 (n * n))
 
 let cross c1 c2 = Seq.collect (fun e1 -> Seq.map (fun e2 -> (e1, e2)) c2) c1
 
@@ -16,12 +14,12 @@ let cross c1 c2 = Seq.collect (fun e1 -> Seq.map (fun e2 -> (e1, e2)) c2) c1
 
 let genLevel1 (refs : string []) =
   let refs = refs |> Array.map Ref
-  let cs = cross refs consts |> Array.ofSeq
-  let cs2 = cs |> Array.ofSeq |> Array.map (fun (a,b) -> b,a)
-  let crosses = Array.append cs cs2
-  
-  let ts = refs |> Array.map (fun f -> Trig {| Fn = TrigFn.Sin; A = f |})
-  let ts = trigs |> Array.collect (fun f -> ts |> Array.map (fun (Trig t) -> Trig {| t with Fn = f |}))
+  let cs = cross refs refs |> Array.ofSeq
+  //let cs2 = cs |> Array.ofSeq |> Array.map (fun (a,b) -> b,a)
+  //let crosses = Array.append cs cs2
+  let crosses = cs
+  //let ts = refs |> Array.map (fun f -> Trig {| Fn = TrigFn.Sin; A = f |})
+  //let ts = trigs |> Array.collect (fun f -> ts |> Array.map (fun (Trig t) -> Trig {| t with Fn = f |}))
   
   let us = refs |> Array.map (fun f -> Unary {| Fn = UnaryFn.Abs; A = f |})
   let us = unaries |> Array.collect (fun f -> us |> Array.map (fun (Unary u) -> Unary {| u with Fn = f |}))
@@ -48,7 +46,10 @@ let genLevel1 (refs : string []) =
   let a2s = constCross |> Array.map (fun (n, (a,b)) -> Agg2 {| Fn = Agg2Fn.Dot; N = n; A = a; B = b |})
   let a2s = agg2s |> Array.collect (fun f -> a2s |> Array.map (fun (Agg2 a) -> Agg2 {| a with Fn = f |}))
   
-  [| ts; us; bs; ls; ms; m2s; as_; a2s |] |> Array.collect id
+  [| //ts
+     us; bs
+     //ls
+     ms; m2s; as_; a2s |] |> Array.collect id
   
 let nextGen (prevGen : Ast []) : Ast seq =
   let crosses = cross prevGen prevGen
@@ -81,4 +82,7 @@ let nextGen (prevGen : Ast []) : Ast seq =
   let a2s = constCross |> PSeq.map (fun (n, (a,b)) -> Agg2 {| Fn = Agg2Fn.Dot; N = n; A = a; B = b |})
   let a2s = agg2s |> PSeq.collect (fun f -> a2s |> Seq.map (fun (Agg2 a) -> Agg2 {| a with Fn = f |}))
   
-  [| ts; us; bs; ls; ms; m2s; as_; a2s |] |> Seq.collect id
+  [| //ts
+     us; bs
+     //ls
+     ms; m2s; as_; a2s |] |> Seq.collect id

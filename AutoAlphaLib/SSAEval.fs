@@ -213,138 +213,139 @@ type Ctx =
 let toNumRegs prg = (prg |> Array.maxBy fst |> fst) + 1
 
 [<MethodImpl(MethodImplOptions.AggressiveInlining)>]
-let eval (ctx : Ctx) (prg : SSA) =
-  let r = toNumRegs prg
+let eval (ctx : Ctx)  =
+  let r = 4
   let l =  ctx.Refs |> Seq.head |> _.Value.Length
   let mutable mem = Array.init r (fun _ -> Array.create l nanf)
   let mutable ret = 0
-  for t, x in prg do
-    match x with
-    | Bank  i -> ret <- i
-    | Ref   r -> mem[t] <- ctx.Refs |> Map.find r
-    | Const c -> vectorWrite mem[t] c // System.Buffer.BlockCopy
-    | TrigFn f ->
-      match f.Fn with
-      | Sin   -> for i=0 to l-1 do mem[t][i] <-  sin (mem[f.A][i])
-      | Cos   -> for i=0 to l-1 do mem[t][i] <-  cos (mem[f.A][i])
-      | Tan   -> for i=0 to l-1 do mem[t][i] <-  tan (mem[f.A][i])
-      | ASin  -> for i=0 to l-1 do mem[t][i] <- asin (mem[f.A][i])
-      | ACos  -> for i=0 to l-1 do mem[t][i] <- acos (mem[f.A][i])
-      | ATan  -> for i=0 to l-1 do mem[t][i] <- atan (mem[f.A][i])
-      | Sinh  -> TensorPrimitives.Sinh (mem[f.A], mem[t])
-      | Cosh  -> TensorPrimitives.Cosh (mem[f.A], mem[t])
-      | Tanh  -> TensorPrimitives.Tanh (mem[f.A], mem[t])
-      | ASinh -> for i=0 to l-1 do mem[t][i] <- float32 (Math.Asinh (float (mem[f.A][i])))
-      | ACosh -> for i=0 to l-1 do mem[t][i] <- float32 (Math.Acosh (float (mem[f.A][i])))
-      | ATanh -> for i=0 to l-1 do mem[t][i] <- float32 (Math.Atanh (float (mem[f.A][i])))
-    | UnaryFn f ->
-      match f.Fn with
-      | Neg     -> TensorPrimitives.Negate  (mem[f.A], mem[t])
-      | Abs     -> TensorPrimitives.Abs     (mem[f.A], mem[t])
-      | NatLog  -> TensorPrimitives.Log     (mem[f.A], mem[t])
-      | Exp     -> TensorPrimitives.Exp     (mem[f.A], mem[t])
-      | Log2    -> TensorPrimitives.Log2    (mem[f.A], mem[t])
-      | Sigmoid -> TensorPrimitives.Sigmoid (mem[f.A], mem[t])
-      | Recip   -> for i=0 to l-1 do mem[t][i] <- 1f / mem[f.A][i]
-      | Sign    -> for i=0 to l-1 do mem[t][i] <- if mem[f.A][i] > 0f then 1f else -1f
-    | BinaryFn f ->
-      match f.Fn with
-      | Add -> TensorPrimitives.Add      (mem[f.A], mem[f.B], mem[t])
-      | Sub -> TensorPrimitives.Subtract (mem[f.A], mem[f.B], mem[t])
-      | Mul -> TensorPrimitives.Multiply (mem[f.A], mem[f.B], mem[t])
-      | Div -> TensorPrimitives.Divide   (mem[f.A], mem[f.B], mem[t])
-    | LogicalFn f ->
-      match f.Fn with
-      | Eq  -> for i=0 to l-1 do mem[t][i] <- if Numerical.fuzzyEq (mem[f.A][i]) (mem[f.B][i]) then 1f else 0f
-      | Gt  -> for i=0 to l-1 do mem[t][i] <- if mem[f.A][i] > mem[f.B][i] then 1f else 0f
-      | Or  -> for i=0 to l-1 do mem[t][i] <- if mem[f.A][i] > 0f || mem[f.B][i] > 0f then 1f else 0f
-      | And -> for i=0 to l-1 do mem[t][i] <- if mem[f.A][i] > 0f && mem[f.B][i] > 0f then 1f else 0f
-    | MathFn f ->
-      let fs = f.F
-      match f.Fn with
-      | Pow  -> for i=0 to l-1 do mem[t][i] <- float32 (Math.Pow (float (mem[f.A][i]),      float fs))
-      | Root -> for i=0 to l-1 do mem[t][i] <- float32 (Math.Pow (float (mem[f.A][i]), 1. / float fs))
-      | Log  -> for i=0 to l-1 do mem[t][i] <- float32 (Math.Log (float (mem[f.A][i]),      float fs))
-    | Math2Fn f ->
-      match f.Fn with
-      | AddMultiply -> TensorPrimitives.AddMultiply (mem[f.A], mem[f.B], f.F, mem[t])
-      | MultiplyAdd -> TensorPrimitives.MultiplyAdd (mem[f.A], mem[f.B], f.F, mem[t])
-    | AggFn f ->
-      let n = int f.N
-      match f.Fn with
-      | Delay  -> for i=0 to l-1 do mem[t][i] <- if i < n then nanf else               mem[f.A][i-n]
-      | Delta  -> for i=0 to l-1 do mem[t][i] <- if i < n then nanf else mem[f.A][i] - mem[f.A][i-n]
-      | Min    -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.min    (ArraySegment (mem[f.A], i-(n-1), n))
-      | Max    -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.max    (ArraySegment (mem[f.A], i-(n-1), n))
-      | ArgMin -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.argMin (ArraySegment (mem[f.A], i-(n-1), n))
-      | ArgMax -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.argMax (ArraySegment (mem[f.A], i-(n-1), n))
-      | Sum    -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.Sum     (ReadOnlySpan (mem[f.A], i-(n-1), n))
-      | Prd    -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.Product (ReadOnlySpan (mem[f.A], i-(n-1), n))
-      | MA ->
-        let mutable total = 0f
-        let mutable numNans = 0
-        let q = Queue<float32> n
-        for i=0 to l-1 do
-          let v = mem[f.A][i]
-          q.Enqueue v
-          if not (Single.IsNaN v) then total <- total + v else numNans <- numNans + 1
-          if q.Count + numNans > n then
-            let v = q.Dequeue ()
-            if not (Single.IsNaN v) then total <- total - v else numNans <- numNans - 1
-          mem[t][i] <- if i < n-1 then nanf else total / float32 (n - numNans)
-      | ExpMA ->
-        let k = 2f / (float32 (n + 1))
-        let mutable prev = 0f
-        let mutable start = true
-        for i=0 to l-1 do
-          let v = mem[f.A][i]
-          mem[t][i] <- 
-            if Single.IsNaN v then (if start then nanf else prev) else
-              if start
-              then start <- false; prev <- v; v
-              else let v = (v * k) + (prev * (1f - k)) in prev <- v; v
-      | GeomMA ->
-        let mutable product = 1f
-        let mutable numNans = 0
-        let q = Queue<float32> n
-        for i=0 to l-1 do
-          let v = mem[f.A][i]
-          mem[t][i] <- 
-            if v <= 0f then nanf else
-              q.Enqueue v
-              if not (Single.IsNaN v) then product <- product * v else numNans <- numNans + 1
-              if q.Count + numNans > n then
-                let v = q.Dequeue ()
-                if not (Single.IsNaN v) then product <- product / v else numNans <- numNans - 1
-              if i < n then nanf else Math.Pow (float product, 1. / float (n - numNans)) |> float32
-      | HarmMA ->
-        let mutable sum = 0f
-        let mutable numNans = 0
-        let q = Queue<float32> n
-        for i=0 to l-1 do
-          let v = mem[f.A][i]
-          mem[t][i] <- 
-            if v <= 0f then nanf else
-              q.Enqueue v
-              if not (Single.IsNaN v) then sum <- sum + (1f / v) else numNans <- numNans + 1
-              if q.Count + numNans > n then
-                let v = q.Dequeue ()
-                if not (Single.IsNaN v) then sum <- sum - (1f / v) else numNans <- numNans - 1
-              if i < n then nanf else float32 (q.Count - numNans) / sum
-      | Variance     -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.variance    (ArraySegment (mem[f.A], i-(n-1), n))
-      | Norm         -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.Norm         (ReadOnlySpan (mem[f.A], i-(n-1), n))
-      | SumOfSquares -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.SumOfSquares (ReadOnlySpan (mem[f.A], i-(n-1), n))
-    | Agg2Fn f ->
-      let n = int f.N
-      match f.Fn with
-      | Covariance       -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.covariance          (ArraySegment (mem[f.A], i-(n-1), n)) (ArraySegment (mem[f.B], i-(n-1), n))
-      | Correlation      -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.pearsons            (ArraySegment (mem[f.A], i-(n-1), n)) (ArraySegment (mem[f.B], i-(n-1), n))
-      | CosineSimilarity -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.CosineSimilarity     (ReadOnlySpan (mem[f.A], i-(n-1), n),  ReadOnlySpan (mem[f.B], i-(n-1), n))
-      | Distance         -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.Distance             (ReadOnlySpan (mem[f.A], i-(n-1), n),  ReadOnlySpan (mem[f.B], i-(n-1), n))
-      | Dot              -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.Dot                  (ReadOnlySpan (mem[f.A], i-(n-1), n),  ReadOnlySpan (mem[f.B], i-(n-1), n))
-      | ProdOfDiff       -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.ProductOfDifferences (ReadOnlySpan (mem[f.A], i-(n-1), n),  ReadOnlySpan (mem[f.B], i-(n-1), n))
-      | ProdOfSums       -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.ProductOfSums        (ReadOnlySpan (mem[f.A], i-(n-1), n),  ReadOnlySpan (mem[f.B], i-(n-1), n))
-  mem[ret]
+  fun (prg : SSA) ->
+    for t, x in prg do
+      match x with
+      | Bank  i -> ret <- i
+      | Ref   r -> mem[t] <- ctx.Refs |> Map.find r
+      | Const c -> vectorWrite mem[t] c // System.Buffer.BlockCopy
+      | TrigFn f ->
+        match f.Fn with
+        | Sin   -> for i=0 to l-1 do mem[t][i] <-  sin (mem[f.A][i])
+        | Cos   -> for i=0 to l-1 do mem[t][i] <-  cos (mem[f.A][i])
+        | Tan   -> for i=0 to l-1 do mem[t][i] <-  tan (mem[f.A][i])
+        | ASin  -> for i=0 to l-1 do mem[t][i] <- asin (mem[f.A][i])
+        | ACos  -> for i=0 to l-1 do mem[t][i] <- acos (mem[f.A][i])
+        | ATan  -> for i=0 to l-1 do mem[t][i] <- atan (mem[f.A][i])
+        | Sinh  -> TensorPrimitives.Sinh (mem[f.A], mem[t])
+        | Cosh  -> TensorPrimitives.Cosh (mem[f.A], mem[t])
+        | Tanh  -> TensorPrimitives.Tanh (mem[f.A], mem[t])
+        | ASinh -> for i=0 to l-1 do mem[t][i] <- float32 (Math.Asinh (float (mem[f.A][i])))
+        | ACosh -> for i=0 to l-1 do mem[t][i] <- float32 (Math.Acosh (float (mem[f.A][i])))
+        | ATanh -> for i=0 to l-1 do mem[t][i] <- float32 (Math.Atanh (float (mem[f.A][i])))
+      | UnaryFn f ->
+        match f.Fn with
+        | Neg     -> TensorPrimitives.Negate  (mem[f.A], mem[t])
+        | Abs     -> TensorPrimitives.Abs     (mem[f.A], mem[t])
+        | NatLog  -> TensorPrimitives.Log     (mem[f.A], mem[t])
+        | Exp     -> TensorPrimitives.Exp     (mem[f.A], mem[t])
+        | Log2    -> TensorPrimitives.Log2    (mem[f.A], mem[t])
+        | Sigmoid -> TensorPrimitives.Sigmoid (mem[f.A], mem[t])
+        | Recip   -> for i=0 to l-1 do mem[t][i] <- 1f / mem[f.A][i]
+        | Sign    -> for i=0 to l-1 do mem[t][i] <- if mem[f.A][i] > 0f then 1f else -1f
+      | BinaryFn f ->
+        match f.Fn with
+        | Add -> TensorPrimitives.Add      (mem[f.A], mem[f.B], mem[t])
+        | Sub -> TensorPrimitives.Subtract (mem[f.A], mem[f.B], mem[t])
+        | Mul -> TensorPrimitives.Multiply (mem[f.A], mem[f.B], mem[t])
+        | Div -> TensorPrimitives.Divide   (mem[f.A], mem[f.B], mem[t])
+      | LogicalFn f ->
+        match f.Fn with
+        | Eq  -> for i=0 to l-1 do mem[t][i] <- if Numerical.fuzzyEq (mem[f.A][i]) (mem[f.B][i]) then 1f else 0f
+        | Gt  -> for i=0 to l-1 do mem[t][i] <- if mem[f.A][i] > mem[f.B][i] then 1f else 0f
+        | Or  -> for i=0 to l-1 do mem[t][i] <- if mem[f.A][i] > 0f || mem[f.B][i] > 0f then 1f else 0f
+        | And -> for i=0 to l-1 do mem[t][i] <- if mem[f.A][i] > 0f && mem[f.B][i] > 0f then 1f else 0f
+      | MathFn f ->
+        let fs = f.F
+        match f.Fn with
+        | Pow  -> for i=0 to l-1 do mem[t][i] <- float32 (Math.Pow (float (mem[f.A][i]),      float fs))
+        | Root -> for i=0 to l-1 do mem[t][i] <- float32 (Math.Pow (float (mem[f.A][i]), 1. / float fs))
+        | Log  -> for i=0 to l-1 do mem[t][i] <- float32 (Math.Log (float (mem[f.A][i]),      float fs))
+      | Math2Fn f ->
+        match f.Fn with
+        | AddMultiply -> TensorPrimitives.AddMultiply (mem[f.A], mem[f.B], f.F, mem[t])
+        | MultiplyAdd -> TensorPrimitives.MultiplyAdd (mem[f.A], mem[f.B], f.F, mem[t])
+      | AggFn f ->
+        let n = int f.N
+        match f.Fn with
+        | Delay  -> for i=0 to l-1 do mem[t][i] <- if i < n then nanf else               mem[f.A][i-n]
+        | Delta  -> for i=0 to l-1 do mem[t][i] <- if i < n then nanf else mem[f.A][i] - mem[f.A][i-n]
+        | Min    -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.min    (ArraySegment (mem[f.A], i-(n-1), n))
+        | Max    -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.max    (ArraySegment (mem[f.A], i-(n-1), n))
+        | ArgMin -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.argMin (ArraySegment (mem[f.A], i-(n-1), n))
+        | ArgMax -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.argMax (ArraySegment (mem[f.A], i-(n-1), n))
+        | Sum    -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.Sum     (ReadOnlySpan (mem[f.A], i-(n-1), n))
+        | Prd    -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.Product (ReadOnlySpan (mem[f.A], i-(n-1), n))
+        | MA ->
+          let mutable total = 0f
+          let mutable numNans = 0
+          let q = Queue<float32> n
+          for i=0 to l-1 do
+            let v = mem[f.A][i]
+            q.Enqueue v
+            if not (Single.IsNaN v) then total <- total + v else numNans <- numNans + 1
+            if q.Count + numNans > n then
+              let v = q.Dequeue ()
+              if not (Single.IsNaN v) then total <- total - v else numNans <- numNans - 1
+            mem[t][i] <- if i < n-1 then nanf else total / float32 (n - numNans)
+        | ExpMA ->
+          let k = 2f / (float32 (n + 1))
+          let mutable prev = 0f
+          let mutable start = true
+          for i=0 to l-1 do
+            let v = mem[f.A][i]
+            mem[t][i] <- 
+              if Single.IsNaN v then (if start then nanf else prev) else
+                if start
+                then start <- false; prev <- v; v
+                else let v = (v * k) + (prev * (1f - k)) in prev <- v; v
+        | GeomMA ->
+          let mutable product = 1f
+          let mutable numNans = 0
+          let q = Queue<float32> n
+          for i=0 to l-1 do
+            let v = mem[f.A][i]
+            mem[t][i] <- 
+              if v <= 0f then nanf else
+                q.Enqueue v
+                if not (Single.IsNaN v) then product <- product * v else numNans <- numNans + 1
+                if q.Count + numNans > n then
+                  let v = q.Dequeue ()
+                  if not (Single.IsNaN v) then product <- product / v else numNans <- numNans - 1
+                if i < n then nanf else Math.Pow (float product, 1. / float (n - numNans)) |> float32
+        | HarmMA ->
+          let mutable sum = 0f
+          let mutable numNans = 0
+          let q = Queue<float32> n
+          for i=0 to l-1 do
+            let v = mem[f.A][i]
+            mem[t][i] <- 
+              if v <= 0f then nanf else
+                q.Enqueue v
+                if not (Single.IsNaN v) then sum <- sum + (1f / v) else numNans <- numNans + 1
+                if q.Count + numNans > n then
+                  let v = q.Dequeue ()
+                  if not (Single.IsNaN v) then sum <- sum - (1f / v) else numNans <- numNans - 1
+                if i < n then nanf else float32 (q.Count - numNans) / sum
+        | Variance     -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.variance    (ArraySegment (mem[f.A], i-(n-1), n))
+        | Norm         -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.Norm         (ReadOnlySpan (mem[f.A], i-(n-1), n))
+        | SumOfSquares -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.SumOfSquares (ReadOnlySpan (mem[f.A], i-(n-1), n))
+      | Agg2Fn f ->
+        let n = int f.N
+        match f.Fn with
+        | Covariance       -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.covariance          (ArraySegment (mem[f.A], i-(n-1), n)) (ArraySegment (mem[f.B], i-(n-1), n))
+        | Correlation      -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.pearsons            (ArraySegment (mem[f.A], i-(n-1), n)) (ArraySegment (mem[f.B], i-(n-1), n))
+        | CosineSimilarity -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.CosineSimilarity     (ReadOnlySpan (mem[f.A], i-(n-1), n),  ReadOnlySpan (mem[f.B], i-(n-1), n))
+        | Distance         -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.Distance             (ReadOnlySpan (mem[f.A], i-(n-1), n),  ReadOnlySpan (mem[f.B], i-(n-1), n))
+        | Dot              -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.Dot                  (ReadOnlySpan (mem[f.A], i-(n-1), n),  ReadOnlySpan (mem[f.B], i-(n-1), n))
+        | ProdOfDiff       -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.ProductOfDifferences (ReadOnlySpan (mem[f.A], i-(n-1), n),  ReadOnlySpan (mem[f.B], i-(n-1), n))
+        | ProdOfSums       -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.ProductOfSums        (ReadOnlySpan (mem[f.A], i-(n-1), n),  ReadOnlySpan (mem[f.B], i-(n-1), n))
+    mem[ret]
 
 let compile (ast : Ast.Ast) =
   let mutable breaker = false

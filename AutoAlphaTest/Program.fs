@@ -237,4 +237,22 @@ let lookup (m : Map<string * DateTime, AggregateInfo>) (a : Accessor) : float32 
   | AskPriceDiff -> data.AskPriceDiff
   | SpreadAvgs   -> data.SpreadAvgs
 
+let exp = Binary {| Fn = BinaryFn.Div; A = Ref "A"; B = Ref "B" |}
+
+let c = SSAEval.compile exp
+
+c |> Array.iter (printfn "%A")
+
+let ctx : SSAEval.Ctx =
+  {
+    Refs = Map.empty
+             .Add("A", Array.init 300 (fun i -> float32 <| sin (float i / 20.)))
+             .Add("B", Array.init 300 (fun i -> float32 <| cos (float i / 20.)))
+  }
+
+let res = SSAEval.eval ctx c
+
+// Chart.Line ([|1..300|], res)
+// |> Chart.saveHtml "test.html"
+
 evolve ()

@@ -108,6 +108,19 @@ type Ast =
   // | Case of (Ast * Ast) []
   // | CustomFn of (Ast [] -> float)
   
+  override this.ToString () =
+    match this with
+    | Ref r -> $"({r})"
+    | Const c -> $"({c})"
+    | Trig    f -> $"({f.Fn} {f.A.ToString ()})"
+    | Unary   f -> $"({f.Fn} {f.A.ToString ()})"
+    | Binary  f -> $"({f.Fn} {f.A.ToString ()} {f.B.ToString ()})"
+    | Logical f -> $"({f.Fn} {f.A.ToString ()} {f.B.ToString ()})"
+    | Math    f -> $"({f.Fn} {f.F} {f.A.ToString ()})"
+    | Math2   f -> $"({f.Fn} {f.F} {f.A.ToString ()} {f.B.ToString ()})"
+    | Agg     f -> $"({f.Fn} {f.N} {f.A.ToString ()})"
+    | Agg2    f -> $"({f.Fn} {f.N} {f.A.ToString ()} {f.B.ToString ()})"
+    
   member this.Map (fn : Ast -> Ast) : Ast =
     fn <|
       match this with
