@@ -4,9 +4,7 @@ module AutoAlphaLib.Numerical
 let EQ_EPS = 0.1f
 
 let inline fuzzyEq (a : float32) (b : float32) =
-  if LanguagePrimitives.GenericEqualityER a b
-  then true
-  else
+  LanguagePrimitives.GenericEqualityER a b ||
     let MinNormal = float32 2.2250738585072014E-308
     let absA = abs a
     let absB = abs b

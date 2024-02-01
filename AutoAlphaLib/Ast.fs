@@ -134,6 +134,32 @@ type Ast =
       | Agg     f ->     Agg {| f with A = f.A.Map fn                 |}
       | Agg2    f ->    Agg2 {| f with A = f.A.Map fn; B = f.B.Map fn |}
   
+  member this.Iter (fn : Ast -> unit) : unit =
+    fn this
+    match this with
+    | Ref _ | Const _ -> ()
+    | Trig    f ->  f.A.Iter fn
+    | Unary   f -> f.A.Iter fn
+    | Binary  f -> f.A.Iter fn; f.B.Iter fn
+    | Logical f -> f.A.Iter fn; f.B.Iter fn
+    | Math    f -> f.A.Iter fn
+    | Math2   f -> f.A.Iter fn; f.B.Iter fn
+    | Agg     f -> f.A.Iter fn
+    | Agg2    f -> f.A.Iter fn; f.B.Iter fn
+
+  member this.Refs : string Set =
+    match this with
+    | Ref r -> Set.singleton r
+    | Const _ -> Set.empty
+    | Trig    f -> f.A.Refs
+    | Unary   f -> f.A.Refs
+    | Binary  f -> f.A.Refs + f.B.Refs
+    | Logical f -> f.A.Refs + f.B.Refs
+    | Math    f -> f.A.Refs
+    | Math2   f -> f.A.Refs + f.B.Refs
+    | Agg     f -> f.A.Refs
+    | Agg2    f -> f.A.Refs + f.B.Refs
+  
   member this.Size : uint =
     match this with
     | Ref     _ -> 1u

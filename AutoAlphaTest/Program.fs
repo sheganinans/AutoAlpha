@@ -241,7 +241,7 @@ let exp = Binary {| Fn = BinaryFn.Div; A = Ref "A"; B = Ref "B" |}
 
 let c = SSAEval.compile exp
 
-c |> Array.iter (printfn "%A")
+//c |> Array.iter (printfn "%A")
 
 let ctx : SSAEval.Ctx =
   {
@@ -250,9 +250,180 @@ let ctx : SSAEval.Ctx =
              .Add("B", Array.init 300 (fun i -> float32 <| cos (float i / 20.)))
   }
 
-let res = SSAEval.eval ctx c
+//let res = SSAEval.eval ctx c
 
 // Chart.Line ([|1..300|], res)
 // |> Chart.saveHtml "test.html"
 
-evolve ()
+//evolve ()
+
+
+type AstGen () =
+  static member Ast () : Arbitrary<Ast> =
+    let    trigFns = DUHelper.unionCases<   TrigFn>() |> Array.ofSeq |> Array.map Gen.constant |> Gen.oneof
+    let   unaryFns = DUHelper.unionCases<  UnaryFn>() |> Array.ofSeq |> Array.map Gen.constant |> Gen.oneof
+    let  binaryFns = DUHelper.unionCases< BinaryFn>() |> Array.ofSeq |> Array.map Gen.constant |> Gen.oneof
+    let logicalFns = DUHelper.unionCases<LogicalFn>() |> Array.ofSeq |> Array.map Gen.constant |> Gen.oneof
+    let    mathFns = DUHelper.unionCases<   MathFn>() |> Array.ofSeq |> Array.map Gen.constant |> Gen.oneof
+    let   math2Fns = DUHelper.unionCases<  Math2Fn>() |> Array.ofSeq |> Array.map Gen.constant |> Gen.oneof
+    let     aggFns = DUHelper.unionCases<    AggFn>() |> Array.ofSeq |> Array.map Gen.constant |> Gen.oneof
+    let    agg2Fns = DUHelper.unionCases<   Agg2Fn>() |> Array.ofSeq |> Array.map Gen.constant |> Gen.oneof
+    let arbFloat =
+      ArbMap.defaults
+      |> ArbMap.generate<float32>
+      |> Gen.filter (fun x -> not (Single.IsInfinity x || Single.IsNegativeInfinity x || Single.IsNaN x))
+    let arbInt = Gen.choose (1, 50) |> Gen.map uint
+    let arbStr = Gen.choose (1,2) |> Gen.map (fun x -> if x = 1 then "foo" else "bar")
+    let rec tree' s = 
+      match s with
+      | 0 ->
+        Gen.oneof [
+          arbStr   |> Gen.map Ref
+          arbFloat |> Gen.map Const ]
+      | n when n  > 0 -> 
+        Gen.oneof [
+          tree' 0
+          let subtree = tree' (n / 2)
+          Gen.map2 (fun f a      ->    Trig {| Fn =  f;        A = a        |})    trigFns                        (tree' (n-1))
+          Gen.map2 (fun f a      ->   Unary {| Fn =  f;        A = a        |})   unaryFns                        (tree' (n-1))
+          Gen.map3 (fun f a b    ->  Binary {| Fn =  f;        A = a; B = b |})  binaryFns          subtree       subtree
+          Gen.map3 (fun f a b    -> Logical {| Fn =  f;        A = a; B = b |}) logicalFns          subtree       subtree
+          Gen.map3 (fun fn f a   ->    Math {| Fn = fn; F = f; A = a        |})    mathFns arbFloat (tree' (n-1))
+          Gen.map4 (fun fn f a b ->   Math2 {| Fn = fn; F = f; A = a; B = b |})   math2Fns arbFloat subtree       subtree
+          Gen.map3 (fun f n a    ->     Agg {| Fn =  f; N = n; A = a        |})     aggFns arbInt   subtree
+          Gen.map4 (fun f n a b  ->    Agg2 {| Fn =  f; N = n; A = a; B = b |})    agg2Fns arbInt   subtree       subtree
+        ]
+      | _ -> invalidArg "s" "Only positive arguments are allowed"
+    Gen.sized tree' |> Arb.fromGen
+
+let properties =
+  testList "Ast Tests" [
+    testPropertyWithConfig
+      { FsCheckConfig.defaultConfig with endSize = 10; maxTest = 100; arbitrary = [typeof<AstGen>] }
+      "Equality" <| fun (ast : Ast) ->
+        printfn $"trying: {ast}"
+        let l = 500
+        let foo = Array.init l (fun x -> if x = 50 then nanf else float32 <| sin (float x / 20.)) 
+        let bar = Array.init l (fun x -> if x = 20 then nanf else float32 <| cos (float x / 20.)) 
+        let ctx = Map.empty.Add("foo", foo).Add("bar", bar)
+        let x = ReferenceEval.eval l         ctx                   ast
+        let z =       SSAEval.eval l {Refs = ctx} (SSAEval.compile ast)
+        if foo.Length <> x.Length then failtestf $"wrong output length: {foo.Length} {x.Length}"
+        if   x.Length <> z.Length then failwithf $"wrong output length: {x.Length} {z.Length}"
+        let check x y =
+          if Single.IsNaN x && Single.IsNaN y then ()
+          else
+            if Numerical.fuzzyEq x y then ()
+            else failtestf $"Results are not equal: {x} {y}"
+        try (x, z) ||> Array.iter2 check
+        with err ->
+          if not <| Directory.Exists $"./{ast}" then Directory.CreateDirectory $"./{ast}" |> ignore
+          ast.Iter (fun a ->
+            let x = ReferenceEval.eval l         ctx                   a
+            let z =       SSAEval.eval l {Refs = ctx} (SSAEval.compile a)
+            [
+              Chart.Line ([|0..x.Length-1|], x, Name="reference")
+              Chart.Line ([|0..z.Length-1|], z, Name="ssa")
+            ]
+            |> Chart.combine
+            |> Chart.withTitle $"{(x, z) ||> Array.fold2 (fun acc a b -> acc && Numerical.fuzzyEq a b) true}"
+            |> Chart.saveHtml $"./{ast}/{a}.err.html")
+          printfn $"fail: {ast}"
+          //raise err
+  ]
+
+Tests.runTestsWithCLIArgs [] [||] properties |> ignore
+
+let test (x : Ast) =
+  let LEN = 500
+  let ns1 = Array.init LEN (fun x -> if x = 50 then nanf else float32 <| sin (float x / 20.)) 
+  let ns2 = Array.init LEN (fun x -> if x = 50 then nanf else float32 <| cos (float x / 20.)) 
+  let ctx = Map.empty.Add("foo", ns1).Add("bar",ns2)
+  let c = SSAEval.compile x
+  c |> Array.iter (printfn "%A")
+  printfn ""
+  let a = ReferenceEval.eval LEN         ctx  x
+  let b =       SSAEval.eval LEN {Refs = ctx} c
+
+  if not (Directory.Exists "./charts") then Directory.CreateDirectory "./charts" |> ignore
+  
+  [
+    Chart.Line ([|0..a.Length-1|], a, Name="reference")
+    Chart.Line ([|0..b.Length-1|], b, Name="ssa")
+  ]
+  |> Chart.combine
+  |> Chart.withTitle $"{x}: {(a, b) ||> Array.fold2 (fun acc a b -> acc && Numerical.fuzzyEq a b) true}"
+    |> Chart.saveHtml $"./charts/{x}.html"
+
+let x1 = Trig {| Fn = TrigFn.Sin; A = Ref "foo" |}
+let x2 = Trig {| Fn = TrigFn.Cos; A = Ref "foo" |}
+let x3 = Trig {| Fn = TrigFn.Tan; A = Ref "foo" |}
+let x4 = Trig {| Fn = TrigFn.Sinh; A = Ref "foo" |}
+let x5 = Trig {| Fn = TrigFn.Cosh; A = Ref "foo" |}
+let x6 = Trig {| Fn = TrigFn.Tanh; A = Ref "foo" |}
+let x7 = Trig {| Fn = TrigFn.ASin; A = Ref "foo" |}
+let x8 = Trig {| Fn = TrigFn.ASinh; A = Ref "foo" |}
+let x9 = Trig {| Fn = TrigFn.ACos; A = Ref "foo" |}
+let x10 = Trig {| Fn = TrigFn.ACosh; A = Ref "foo" |}
+let x11 = Trig {| Fn = TrigFn.ATan; A = Ref "foo" |}
+let x12 = Trig {| Fn = TrigFn.ATanh; A = Ref "foo" |}
+
+let x13 = Unary {| Fn = UnaryFn.Neg; A = Ref "foo" |}
+let x14 = Unary {| Fn = UnaryFn.Abs; A = Ref "foo" |}
+let x15 = Unary {| Fn = UnaryFn.Recip; A = Ref "foo" |}
+let x16 = Unary {| Fn = UnaryFn.NatLog; A = Ref "foo" |}
+let x17 = Unary {| Fn = UnaryFn.Exp; A = Ref "foo" |}
+let x18 = Unary {| Fn = UnaryFn.Sign; A = Ref "foo" |}
+let x19 = Unary {| Fn = UnaryFn.Log2; A = Ref "foo" |}
+let x20 = Unary {| Fn = UnaryFn.Sigmoid; A = Ref "foo" |}
+
+let x21 = Binary {| Fn = BinaryFn.Add; A = Ref "foo"; B = Ref "bar" |}
+let x22 = Binary {| Fn = BinaryFn.Sub; A = Ref "foo"; B = Ref "bar" |}
+let x23 = Binary {| Fn = BinaryFn.Mul; A = Ref "foo"; B = Ref "bar" |}
+let x24 = Binary {| Fn = BinaryFn.Div; A = Ref "foo"; B = Ref "bar" |}
+
+let x25 = Logical {| Fn = LogicalFn.Eq; A = Ref "foo"; B = Ref "bar" |}
+let x26 = Logical {| Fn = LogicalFn.Gt; A = Ref "foo"; B = Ref "bar" |}
+let x27 = Logical {| Fn = LogicalFn.Or; A = Ref "foo"; B = Ref "bar" |}
+let x28 = Logical {| Fn = LogicalFn.And; A = Ref "foo"; B = Ref "bar" |}
+
+
+let x29 = Math {| Fn = MathFn.Log; F = 3f; A = Ref "foo" |}
+let x30 = Math {| Fn = MathFn.Pow; F = 3f; A = Ref "foo" |}
+let x31 = Math {| Fn = MathFn.Root; F = 3f; A = Ref "foo" |}
+
+let x32 = Math2 {| Fn = Math2Fn.AddMultiply; F = 3f; A = Ref "foo"; B = Ref "bar" |}
+let x33 = Math2 {| Fn = Math2Fn.MultiplyAdd; F = 3f; A = Ref "foo"; B = Ref "bar" |}
+
+let x34 = Agg {| Fn = AggFn.Delay; N = 3u; A = Ref "foo" |}
+let x35 = Agg {| Fn = AggFn.Delta; N = 3u; A = Ref "foo" |}
+let x36 = Agg {| Fn = AggFn.Min; N = 3u; A = Ref "foo" |}
+let x37 = Agg {| Fn = AggFn.Max; N = 3u; A = Ref "foo" |}
+let x38 = Agg {| Fn = AggFn.ArgMin; N = 3u; A = Ref "foo" |}
+let x39 = Agg {| Fn = AggFn.ArgMax; N = 3u; A = Ref "foo" |}
+let x40 = Agg {| Fn = AggFn.Sum; N = 3u; A = Ref "foo" |}
+let x41 = Agg {| Fn = AggFn.Prd; N = 3u; A = Ref "foo" |}
+let x42 = Agg {| Fn = AggFn.MA; N = 3u; A = Ref "foo" |}
+let x43 = Agg {| Fn = AggFn.ExpMA; N = 3u; A = Ref "foo" |}
+let x44 = Agg {| Fn = AggFn.GeomMA; N = 3u; A = Ref "foo" |}
+let x45 = Agg {| Fn = AggFn.HarmMA; N = 3u; A = Ref "foo" |}
+let x46 = Agg {| Fn = AggFn.Variance; N = 3u; A = Ref "foo" |}
+let x47 = Agg {| Fn = AggFn.Norm; N = 3u; A = Ref "foo" |}
+let x48 = Agg {| Fn = AggFn.SumOfSquares; N = 3u; A = Ref "foo" |}
+
+let x49 = Agg2 {| Fn = Agg2Fn.Correlation; N = 3u; A = Ref "foo"; B = Ref "bar" |}
+let x50 = Agg2 {| Fn = Agg2Fn.Covariance; N = 3u; A = Ref "foo"; B = Ref "bar" |}
+let x51 = Agg2 {| Fn = Agg2Fn.CosineSimilarity; N = 3u; A = Ref "foo"; B = Ref "bar" |}
+let x52 = Agg2 {| Fn = Agg2Fn.Distance; N = 3u; A = Ref "foo"; B = Ref "bar" |}
+let x53 = Agg2 {| Fn = Agg2Fn.Dot; N = 3u; A = Ref "foo"; B = Ref "bar" |}
+let x54 = Agg2 {| Fn = Agg2Fn.ProdOfDiff; N = 3u; A = Ref "foo"; B = Ref "bar" |}
+let x55 = Agg2 {| Fn = Agg2Fn.ProdOfSums; N = 3u; A = Ref "foo"; B = Ref "bar" |}
+
+let xs = [|
+  x1;x2;x3;x4;x5;x6;x7;x8;x9
+  x10;x11;x12;x13;x14;x15;x16;x17;x18;x19
+  x20;x21;x22;x23;x24;x25;x26;x27;x28;x29
+  x30;x31;x32;x33;x34;x35;x36;x37;x38;x39
+  x40;x41;x42;x43;x44;x45;x46;x47;x48;x49
+  x50;x51;x52;x53;x54;x55
+|]

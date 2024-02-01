@@ -6,7 +6,7 @@ open FSharp.Collections.ParallelSeq
 
 let consts = [|10f; 50f; 100f|] |> Array.map Const
 let fs = [|0; 1; 2; 3; 4; 5|] |> Array.map (fun n -> float32 (Math.Pow (10., float n)))
-let ns = [|2; 4; 6|] |> Array.map (fun n -> uint32 (n * n))
+let ns = [|2; 4; 6; 8|] |> Array.map (fun n -> uint32 (n * n))
 
 let cross c1 c2 = Seq.collect (fun e1 -> Seq.map (fun e2 -> (e1, e2)) c2) c1
 
@@ -34,10 +34,10 @@ let genLevel1 (refs : string []) =
   let ms = refs |> Array.map (fun f -> Math {| Fn = MathFn.Log; F = 0f; A = f |})
   let ms = crossM |> Array.collect (fun (c, f) -> ms |> Array.map (fun (Math m) -> Math {| m with Fn = f; F = c; |}))
   
-  let crossWithConst = cross fs crosses |> Array.ofSeq
-  let m2s = crossWithConst |> Array.map (fun (c, (a,b)) -> Math2 {| Fn = Math2Fn.AddMultiply; F = c; A = a; B = b |})
-  let m2s = math2s |> Array.collect (fun f -> m2s |> Array.map (fun (Math2 m) -> Math2 {| m with Fn = f |}))
-  
+  // let crossWithConst = cross fs crosses |> Array.ofSeq
+  // let m2s = crossWithConst |> Array.map (fun (c, (a,b)) -> Math2 {| Fn = Math2Fn.AddMultiply; F = c; A = a; B = b |})
+  // let m2s = math2s |> Array.collect (fun f -> m2s |> Array.map (fun (Math2 m) -> Math2 {| m with Fn = f |}))
+  //
   let constCrossRef = cross ns refs |> Array.ofSeq
   let as_ = constCrossRef |> Array.map (fun (n, r) -> Agg {| Fn = AggFn.Delay; N = n; A = r |})
   let as_ = aggs |> Array.collect (fun f -> as_ |> Array.map (fun (Agg a) -> Agg {| a with Fn = f |}))
@@ -49,7 +49,9 @@ let genLevel1 (refs : string []) =
   [| //ts
      us; bs
      //ls
-     ms; m2s; as_; a2s |] |> Array.collect id
+     ms
+     //m2s
+     as_; a2s |] |> Array.collect id
   
 let nextGen (prevGen : Ast []) : Ast seq =
   let crosses = cross prevGen prevGen
@@ -70,10 +72,10 @@ let nextGen (prevGen : Ast []) : Ast seq =
   let ms = prevGen |> PSeq.map (fun f -> Math {| Fn = MathFn.Log; F = 0f; A = f |})
   let ms = crossM |> PSeq.collect (fun (c, f) -> ms |> Seq.map (fun (Math m) -> Math {| m with Fn = f; F = c |}))
   
-  let crossWithConst = cross fs crosses
-  let m2s = crossWithConst |> PSeq.map (fun (c, (a,b)) -> Math2 {| Fn = Math2Fn.AddMultiply; F = c; A = a; B = b |})
-  let m2s = math2s |> PSeq.collect (fun f -> m2s |> Seq.map (fun (Math2 m) -> Math2 {| m with Fn = f |}))
-  
+  // let crossWithConst = cross fs crosses
+  // let m2s = crossWithConst |> PSeq.map (fun (c, (a,b)) -> Math2 {| Fn = Math2Fn.AddMultiply; F = c; A = a; B = b |})
+  // let m2s = math2s |> PSeq.collect (fun f -> m2s |> Seq.map (fun (Math2 m) -> Math2 {| m with Fn = f |}))
+  //
   let constCrossRef = cross ns prevGen
   let as_ = constCrossRef |> PSeq.map (fun (n, r) -> Agg {| Fn = AggFn.Delay; N = n; A = r |})
   let as_ = aggs |> PSeq.collect (fun f -> as_ |> Seq.map (fun (Agg a) -> Agg {| a with Fn = f |}))
@@ -85,4 +87,6 @@ let nextGen (prevGen : Ast []) : Ast seq =
   [| //ts
      us; bs
      //ls
-     ms; m2s; as_; a2s |] |> Seq.collect id
+     ms; 
+     //m2s
+     as_; a2s |] |> Seq.collect id

@@ -11,7 +11,6 @@ open K4os.Compression.LZ4.Internal
 open K4os.Compression.LZ4.Streams
 open ParquetSharp
 open Plotly.NET
-open Smoosh.Encoder
 
 type Field =
   | Counts
@@ -239,20 +238,19 @@ let evolve () =
     let len = d |> Seq.head |> _.Value |> Array.length
     let mutable i = 0
     let mutable now2 = DateTime.Now
-    let eval = eval { Refs = d }
+    //let eval = eval { Refs = d }
     for kv in d do
       Chart.Line ([|1..kv.Value.Length|], kv.Value)
       |> Chart.saveHtml $"./charts/{date}/{kv.Key}.html"
     for individual in pop do
       i <- i + 1
-      if i % 100_000 = 0
-      then
+      if i % 100_000 = 0  then
         let perc = (float i / float l) * 100.
         let tot = DateTime.Now - now
         printfn $"{i}, {len}: %0.4f{perc}%% in tot: {tot}, last 100k: {DateTime.Now - now2}, est: {(100. - perc) / perc * tot}"
         now2 <- DateTime.Now
       let ssa = compile individual
-      let res = eval ssa
+      let res = eval (d |> Seq.head |> _.Value.Length) { Refs = d } ssa
       let nonNan = len - (res
                           |> Array.filter (fun x ->
                               Single.IsNaN x

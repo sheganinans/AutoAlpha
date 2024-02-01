@@ -74,15 +74,13 @@ let inline pearsons (a : float32 ArraySegment) (b : float32 ArraySegment) =
   //   let deltaA = currentA - meanA
   //   let scaleDeltaA = deltaA / (n + 1f)
   //   let deltaB = currentB - meanB
-  //   let scaleDeltaB = deltaB / n
+  //   let scaleDeltaB = deltaB / (n + 1f)
   //   meanA <- meanA + scaleDeltaA
   //   meanB <- meanB + scaleDeltaB
   //   varA <- varA + scaleDeltaA * deltaA * (n - 1f)
   //   varB <- varB + scaleDeltaB * deltaB * (n - 1f)
   //   r <- r + (deltaA * deltaB * (n - 1f)) / n
   // r / sqrt (varA * varB)
-  if a.Count <> b.Count then raise (Exception "Eval.pearsons: Array segments must be of equal length")
-  if a.Count < 2 then raise (Exception "Eval.pearsons: Need at least two data points")
   let mutable aAcc = 0f
   let mutable bAcc = 0f
   let mutable abAcc = 0f
