@@ -113,10 +113,15 @@ let eval (l : int) (refs : Map<string, float32 []>) (st : Ast) : float32 [] =
         ret
       | GeomMA ->
         app (go f.A |> Array.windowed n |> Array.map (fun w ->
-          let prd = Array.fold (fun acc x -> acc * x) 1f w
-          Math.Pow (float prd, 1. / float n) |> float32))
-      | HarmMA -> app (go f.A |> Array.windowed n |> Array.map (fun w ->
-        float32 n / (w |> Array.sumBy (fun x -> 1f / x))))
+          let w = w |> Array.filter (not << Single.IsNaN)
+          if w |> Array.contains 0f then nanf
+          else
+            let product = Array.fold (fun acc x -> acc * x) 1f w
+            Math.Pow (float product, 1. / float w.Length) |> float32))
+      | HarmMA ->
+        app (go f.A |> Array.windowed n |> Array.map (fun w ->
+          let w = w |> Array.filter (not << Single.IsNaN)
+          if w |> Array.contains 0f then nanf else float32 w.Length / (w |> Array.sumBy (fun x -> 1f / x))))
       | Variance     -> app (go f.A |> Array.windowed n |> Array.map (fun w ->
         Array.sumBy (fun x -> (x - Array.average w) ** 2f) w / float32 (w.Length - 1)))
       | Norm         -> app (go f.A |> Array.windowed n |> Array.map (fun w ->
