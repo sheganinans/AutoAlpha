@@ -290,34 +290,6 @@ let eval (l : int) (ctx : Ctx) (prg : SSA) =
               if start
               then start <- false; prev <- v; v
               else let v = (v * k) + (prev * (1f - k)) in prev <- v; v
-      | GeomMA ->
-        let mutable product = 1f
-        let mutable numNans = 0
-        let q = Queue<float32> n
-        for i=0 to l-1 do
-          let v = mem[f.A][i]
-          mem[t][i] <- 
-            if v = 0f then nanf else
-              q.Enqueue v
-              if not (Single.IsNaN v) then product <- product * v else numNans <- numNans + 1
-              if q.Count + numNans > n then
-                let v = q.Dequeue ()
-                if not (Single.IsNaN v) then product <- product / v else numNans <- numNans - 1
-              if i < n-1 then nanf else Math.Pow (float product, 1. / float (n - numNans)) |> float32
-      | HarmMA ->
-        let mutable sum = 0f
-        let mutable numNans = 0
-        let q = Queue<float32> n
-        for i=0 to l-1 do
-          let v = mem[f.A][i]
-          mem[t][i] <- 
-            if v = 0f then nanf else
-              q.Enqueue v
-              if not (Single.IsNaN v) then sum <- sum + (1f / v) else numNans <- numNans + 1
-              if q.Count + numNans > n then
-                let v = q.Dequeue ()
-                if not (Single.IsNaN v) then sum <- sum - (1f / v) else numNans <- numNans - 1
-              if i < n-1 then nanf else float32 (q.Count - numNans) / sum
       | Variance     -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.variance    (ArraySegment (mem[f.A], i-(n-1), n))
       | Norm         -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.Norm         (ReadOnlySpan (mem[f.A], i-(n-1), n))
       | SumOfSquares -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.SumOfSquares (ReadOnlySpan (mem[f.A], i-(n-1), n))
@@ -331,7 +303,6 @@ let eval (l : int) (ctx : Ctx) (prg : SSA) =
       | Dot              -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.Dot                  (ReadOnlySpan (mem[f.A], i-(n-1), n),  ReadOnlySpan (mem[f.B], i-(n-1), n))
       | ProdOfDiff       -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.ProductOfDifferences (ReadOnlySpan (mem[f.A], i-(n-1), n),  ReadOnlySpan (mem[f.B], i-(n-1), n))
       | ProdOfSums       -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.ProductOfSums        (ReadOnlySpan (mem[f.A], i-(n-1), n),  ReadOnlySpan (mem[f.B], i-(n-1), n))
-  
   mem[ret]
 
 let compile (ast : Ast.Ast) =

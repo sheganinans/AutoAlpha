@@ -58,8 +58,6 @@ type AggFn =
   | Prd
   | MA
   | ExpMA
-  | GeomMA
-  | HarmMA
   | Variance
   | Norm
   | SumOfSquares
