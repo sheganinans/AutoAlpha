@@ -270,26 +270,15 @@ let eval (l : int) (ctx : Ctx) (prg : SSA) =
     | AggFn f ->
       let n = int f.N
       match f.Fn with
-      | Delay  -> for i=0 to l-1 do mem[t][i] <- if i < n then nanf else               mem[f.A][i-n]
-      | Delta  -> for i=0 to l-1 do mem[t][i] <- if i < n then nanf else mem[f.A][i] - mem[f.A][i-n]
+      | Delay  -> for i=0 to l-1 do mem[t][i] <- if i < n   then nanf else               mem[f.A][i-n]
+      | Delta  -> for i=0 to l-1 do mem[t][i] <- if i < n   then nanf else mem[f.A][i] - mem[f.A][i-n]
       | Min    -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.min    (ArraySegment (mem[f.A], i-(n-1), n))
       | Max    -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.max    (ArraySegment (mem[f.A], i-(n-1), n))
       | ArgMin -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.argMin (ArraySegment (mem[f.A], i-(n-1), n))
       | ArgMax -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else ArraySegmentUtils.argMax (ArraySegment (mem[f.A], i-(n-1), n))
       | Sum    -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.Sum     (ReadOnlySpan (mem[f.A], i-(n-1), n))
       | Prd    -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.Product (ReadOnlySpan (mem[f.A], i-(n-1), n))
-      | MA ->
-        let mutable total = 0f
-        let mutable numNans = 0
-        let q = Queue<float32> n
-        for i=0 to l-1 do
-          let v = mem[f.A][i]
-          q.Enqueue v
-          if not (Single.IsNaN v) then total <- total + v else numNans <- numNans + 1
-          if q.Count + numNans > n then
-            let v = q.Dequeue ()
-            if not (Single.IsNaN v) then total <- total - v else numNans <- numNans - 1
-          mem[t][i] <- if i < n-1 then nanf else total / float32 (n - numNans)
+      | MA     -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.Sum     (ReadOnlySpan (mem[f.A], i-(n-1), n)) / float32 n
       | ExpMA ->
         let k = 2f / (float32 (n + 1))
         let mutable prev = 0f
@@ -343,10 +332,7 @@ let eval (l : int) (ctx : Ctx) (prg : SSA) =
       | ProdOfDiff       -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.ProductOfDifferences (ReadOnlySpan (mem[f.A], i-(n-1), n),  ReadOnlySpan (mem[f.B], i-(n-1), n))
       | ProdOfSums       -> for i=0 to l-1 do mem[t][i] <- if i < n-1 then nanf else TensorPrimitives.ProductOfSums        (ReadOnlySpan (mem[f.A], i-(n-1), n),  ReadOnlySpan (mem[f.B], i-(n-1), n))
   
-  mem[ret] |> Array.map (fun x ->
-    if Single.IsPositiveInfinity x || Single.IsNegativeInfinity x
-    then nanf
-    else x)
+  mem[ret]
 
 let compile (ast : Ast.Ast) =
   let mutable breaker = false

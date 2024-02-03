@@ -138,7 +138,7 @@ type Ast =
     fn this
     match this with
     | Ref _ | Const _ -> ()
-    | Trig    f ->  f.A.Iter fn
+    | Trig    f -> f.A.Iter fn
     | Unary   f -> f.A.Iter fn
     | Binary  f -> f.A.Iter fn; f.B.Iter fn
     | Logical f -> f.A.Iter fn; f.B.Iter fn
@@ -177,7 +177,7 @@ type Ast =
     match this with
     | Ref _ | Const _ | Trig _ | Unary _ | Binary _ | Logical _ -> false
     | Math _ | Math2 _ | Agg _ | Agg2 _ -> true
-      
+
   member this.OptimizationCandidates (ns : uint32 []) (fs : float32 []) : Ast [] =
     match this with
     | Ref _ | Const _ | Trig _ | Unary _ | Binary _ | Logical _ -> failwith "OptimizationCandidates: this should never happen."

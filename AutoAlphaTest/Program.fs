@@ -296,6 +296,16 @@ type AstGen () =
       | _ -> invalidArg "s" "Only positive arguments are allowed"
     Gen.sized tree' |> Arb.fromGen
 
+type Fns =
+  | TrigFn of TrigFn
+  | UnaryFn of UnaryFn
+  | BinaryFn of BinaryFn
+  | LogicalFn of LogicalFn
+  | MathFn of MathFn
+  | Math2Fn of Math2Fn
+  | AggFn of AggFn
+  | Agg2Fn of Agg2Fn
+  
 let properties =
   testList "Ast Tests" [
     testPropertyWithConfig
@@ -303,8 +313,8 @@ let properties =
       "Equality" <| fun (ast : Ast) ->
         printfn $"trying: {ast}"
         let l = 500
-        let foo = Array.init l (fun x -> if x = 50 then nanf else float32 <| sin (float x / 20.)) 
-        let bar = Array.init l (fun x -> if x = 20 then nanf else float32 <| cos (float x / 20.)) 
+        let foo = Array.init l (fun x -> if x = 50 then nanf else float32 <| cos (float x / 20.)) 
+        let bar = Array.init l (fun x -> if x = 20 then nanf else float32 <| sin (float x / 20.)) 
         let ctx = Map.empty.Add("foo", foo).Add("bar", bar)
         let x = ReferenceEval.eval l         ctx                   ast
         let z =       SSAEval.eval l {Refs = ctx} (SSAEval.compile ast)
@@ -332,27 +342,45 @@ let properties =
           //raise err
   ]
 
-Tests.runTestsWithCLIArgs [] [||] properties |> ignore
+//Tests.runTestsWithCLIArgs [] [||] properties |> ignore
+
+let mutable m : Map<Fns, int> = Map.empty
 
 let test (x : Ast) =
   let LEN = 500
-  let ns1 = Array.init LEN (fun x -> if x = 50 then nanf else float32 <| sin (float x / 20.)) 
-  let ns2 = Array.init LEN (fun x -> if x = 50 then nanf else float32 <| cos (float x / 20.)) 
+  let ns1 = Array.init LEN (fun x -> if x = 50 then nanf else float32 <| cos (float x / 20.)) 
+  let ns2 = Array.init LEN (fun x -> if x = 50 then nanf else float32 <| sin (float x / 20.)) 
   let ctx = Map.empty.Add("foo", ns1).Add("bar",ns2)
-  let c = SSAEval.compile x
-  c |> Array.iter (printfn "%A")
-  printfn ""
   let a = ReferenceEval.eval LEN         ctx  x
-  let b =       SSAEval.eval LEN {Refs = ctx} c
+  let b =       SSAEval.eval LEN {Refs = ctx} (SSAEval.compile x)
 
   if not (Directory.Exists "./charts") then Directory.CreateDirectory "./charts" |> ignore
   
-  [
-    Chart.Line ([|0..a.Length-1|], a, Name="reference")
-    Chart.Line ([|0..b.Length-1|], b, Name="ssa")
-  ]
-  |> Chart.combine
-  |> Chart.withTitle $"{x}: {(a, b) ||> Array.fold2 (fun acc a b -> acc && Numerical.fuzzyEq a b) true}"
+  let mutable xs = []
+  let mutable i = 0
+  let res = (a, b) ||> Array.fold2 (fun acc a b ->
+    if not (Numerical.fuzzyEq a b) then xs <- i :: xs
+    i <- i + 1
+    acc && Numerical.fuzzyEq a b) true
+  if not res then
+    x.Iter (fun a ->
+      match a with
+      | Ref _ | Const _ -> ()
+      | Trig f -> m <- m |> Map.change (TrigFn f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
+      | Unary f -> m <- m |> Map.change (UnaryFn f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
+      | Binary f -> m <- m |> Map.change (BinaryFn f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
+      | Logical f -> m <- m |> Map.change (LogicalFn f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
+      | Math f -> m <- m |> Map.change (MathFn f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
+      | Math2 f -> m <- m |> Map.change (Math2Fn f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
+      | Agg f -> m <- m |> Map.change (AggFn f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
+      | Agg2 f -> m <- m |> Map.change (Agg2Fn f.Fn) (function None -> Some 1 | Some x -> Some (x + 1)))
+    [
+      Chart.Line ([|0..a.Length-1|], a, Name="reference")
+      Chart.Line ([|0..b.Length-1|], b, Name="ssa")
+      Chart.Point (xs, Array.create (i+1) 0f, Name="diff")
+    ]
+    |> Chart.combine
+    |> Chart.withTitle $"{x}: {res}"
     |> Chart.saveHtml $"./charts/{x}.html"
 
 let x1 = Trig {| Fn = TrigFn.Sin; A = Ref "foo" |}
@@ -387,37 +415,39 @@ let x26 = Logical {| Fn = LogicalFn.Gt; A = Ref "foo"; B = Ref "bar" |}
 let x27 = Logical {| Fn = LogicalFn.Or; A = Ref "foo"; B = Ref "bar" |}
 let x28 = Logical {| Fn = LogicalFn.And; A = Ref "foo"; B = Ref "bar" |}
 
+let f = 3f
+let n = 28u
 
-let x29 = Math {| Fn = MathFn.Log; F = 3f; A = Ref "foo" |}
-let x30 = Math {| Fn = MathFn.Pow; F = 3f; A = Ref "foo" |}
-let x31 = Math {| Fn = MathFn.Root; F = 3f; A = Ref "foo" |}
+let x29 = Math {| Fn = MathFn.Log; F = f; A = Ref "foo" |}
+let x30 = Math {| Fn = MathFn.Pow; F = f; A = Ref "foo" |}
+let x31 = Math {| Fn = MathFn.Root; F = f; A = Ref "foo" |}
 
-let x32 = Math2 {| Fn = Math2Fn.AddMultiply; F = 3f; A = Ref "foo"; B = Ref "bar" |}
-let x33 = Math2 {| Fn = Math2Fn.MultiplyAdd; F = 3f; A = Ref "foo"; B = Ref "bar" |}
+let x32 = Math2 {| Fn = Math2Fn.AddMultiply; F = f; A = Ref "foo"; B = Ref "bar" |}
+let x33 = Math2 {| Fn = Math2Fn.MultiplyAdd; F = f; A = Ref "foo"; B = Ref "bar" |}
 
-let x34 = Agg {| Fn = AggFn.Delay; N = 3u; A = Ref "foo" |}
-let x35 = Agg {| Fn = AggFn.Delta; N = 3u; A = Ref "foo" |}
-let x36 = Agg {| Fn = AggFn.Min; N = 3u; A = Ref "foo" |}
-let x37 = Agg {| Fn = AggFn.Max; N = 3u; A = Ref "foo" |}
-let x38 = Agg {| Fn = AggFn.ArgMin; N = 3u; A = Ref "foo" |}
-let x39 = Agg {| Fn = AggFn.ArgMax; N = 3u; A = Ref "foo" |}
-let x40 = Agg {| Fn = AggFn.Sum; N = 3u; A = Ref "foo" |}
-let x41 = Agg {| Fn = AggFn.Prd; N = 3u; A = Ref "foo" |}
-let x42 = Agg {| Fn = AggFn.MA; N = 3u; A = Ref "foo" |}
-let x43 = Agg {| Fn = AggFn.ExpMA; N = 3u; A = Ref "foo" |}
-let x44 = Agg {| Fn = AggFn.GeomMA; N = 3u; A = Ref "foo" |}
-let x45 = Agg {| Fn = AggFn.HarmMA; N = 3u; A = Ref "foo" |}
-let x46 = Agg {| Fn = AggFn.Variance; N = 3u; A = Ref "foo" |}
-let x47 = Agg {| Fn = AggFn.Norm; N = 3u; A = Ref "foo" |}
-let x48 = Agg {| Fn = AggFn.SumOfSquares; N = 3u; A = Ref "foo" |}
+let x34 = Agg {| Fn = AggFn.Delay; N = n; A = Ref "foo" |}
+let x35 = Agg {| Fn = AggFn.Delta; N = n; A = Ref "foo" |}
+let x36 = Agg {| Fn = AggFn.Min; N = n; A = Ref "foo" |}
+let x37 = Agg {| Fn = AggFn.Max; N = n; A = Ref "foo" |}
+let x38 = Agg {| Fn = AggFn.ArgMin; N = n; A = Ref "foo" |}
+let x39 = Agg {| Fn = AggFn.ArgMax; N = n; A = Ref "foo" |}
+let x40 = Agg {| Fn = AggFn.Sum; N = n; A = Ref "foo" |}
+let x41 = Agg {| Fn = AggFn.Prd; N = n; A = Ref "foo" |}
+let x42 = Agg {| Fn = AggFn.MA; N = n; A = Ref "foo" |}
+let x43 = Agg {| Fn = AggFn.ExpMA; N = n; A = Ref "foo" |}
+let x44 = Agg {| Fn = AggFn.GeomMA; N = n; A = Ref "foo" |}
+let x45 = Agg {| Fn = AggFn.HarmMA; N = n; A = Ref "foo" |}
+let x46 = Agg {| Fn = AggFn.Variance; N = n; A = Ref "foo" |}
+let x47 = Agg {| Fn = AggFn.Norm; N = n; A = Ref "foo" |}
+let x48 = Agg {| Fn = AggFn.SumOfSquares; N = n; A = Ref "foo" |}
 
-let x49 = Agg2 {| Fn = Agg2Fn.Correlation; N = 3u; A = Ref "foo"; B = Ref "bar" |}
-let x50 = Agg2 {| Fn = Agg2Fn.Covariance; N = 3u; A = Ref "foo"; B = Ref "bar" |}
-let x51 = Agg2 {| Fn = Agg2Fn.CosineSimilarity; N = 3u; A = Ref "foo"; B = Ref "bar" |}
-let x52 = Agg2 {| Fn = Agg2Fn.Distance; N = 3u; A = Ref "foo"; B = Ref "bar" |}
-let x53 = Agg2 {| Fn = Agg2Fn.Dot; N = 3u; A = Ref "foo"; B = Ref "bar" |}
-let x54 = Agg2 {| Fn = Agg2Fn.ProdOfDiff; N = 3u; A = Ref "foo"; B = Ref "bar" |}
-let x55 = Agg2 {| Fn = Agg2Fn.ProdOfSums; N = 3u; A = Ref "foo"; B = Ref "bar" |}
+let x49 = Agg2 {| Fn = Agg2Fn.Correlation; N = n; A = Ref "foo"; B = Ref "bar" |}
+let x50 = Agg2 {| Fn = Agg2Fn.Covariance; N = n; A = Ref "foo"; B = Ref "bar" |}
+let x51 = Agg2 {| Fn = Agg2Fn.CosineSimilarity; N = n; A = Ref "foo"; B = Ref "bar" |}
+let x52 = Agg2 {| Fn = Agg2Fn.Distance; N = n; A = Ref "foo"; B = Ref "bar" |}
+let x53 = Agg2 {| Fn = Agg2Fn.Dot; N = n; A = Ref "foo"; B = Ref "bar" |}
+let x54 = Agg2 {| Fn = Agg2Fn.ProdOfDiff; N = n; A = Ref "foo"; B = Ref "bar" |}
+let x55 = Agg2 {| Fn = Agg2Fn.ProdOfSums; N = n; A = Ref "foo"; B = Ref "bar" |}
 
 let xs = [|
   x1;x2;x3;x4;x5;x6;x7;x8;x9
@@ -427,3 +457,19 @@ let xs = [|
   x40;x41;x42;x43;x44;x45;x46;x47;x48;x49
   x50;x51;x52;x53;x54;x55
 |]
+
+//xs |> Array.iter test
+
+//let x99 = Binary {| Fn = BinaryFn.Div; A = x44; B = x17 |}
+
+//test x99
+
+NextGen.nextGen xs |> PSeq.iter test
+
+m
+|> Seq.sortByDescending _.Value
+|> Seq.iter (fun kv -> printfn $"{kv.Key}: {kv.Value}")
+
+// let t = Agg {| Fn = AggFn.MA; N = 16u; A = x24 |}
+//
+// test t

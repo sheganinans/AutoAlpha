@@ -5,8 +5,10 @@ open AutoAlphaLib.Ast
 open FSharp.Collections.ParallelSeq
 
 let consts = [|10f; 50f; 100f|] |> Array.map Const
-let fs = [|0; 1; 2; 3; 4; 5|] |> Array.map (fun n -> float32 (Math.Pow (10., float n)))
-let ns = [|2; 4; 6; 8|] |> Array.map (fun n -> uint32 (n * n))
+//let fs = [|0; 1; 2; 3; 4; 5|] |> Array.map (fun n -> float32 (Math.Pow (10., float n)))
+//let ns = [|2; 4; 6; 8|] |> Array.map (fun n -> uint32 (n * n))
+let fs = [|2;|] |> Array.map (fun n -> float32 (Math.Pow (10., float n)))
+let ns = [|4;|] |> Array.map (fun n -> uint32 (n * n))
 
 let cross c1 c2 = Seq.collect (fun e1 -> Seq.map (fun e2 -> (e1, e2)) c2) c1
 

@@ -85,16 +85,20 @@ let eval (l : int) (refs : Map<string, float32 []>) (st : Ast) : float32 [] =
        let a = a |> Array.filter (not << Single.IsNaN)
        if a.Length = 0 then Single.MinValue else a |> Array.max))
       | ArgMin -> app (go f.A |> Array.windowed n |> Array.map (fun w ->
-        let min = w |> Array.minBy (function | n when Single.IsNaN n -> Single.MaxValue | n -> n)
-        if Single.IsNaN min then nanf else w |> Array.findIndex (fun x -> x = min) |> float32))
+        w
+        |> Array.mapi (fun i x -> i, x)
+        |> Array.minBy (fun (_, x) -> if Single.IsNaN x then Single.MaxValue else x)
+        |> fst
+        |> float32))
       | ArgMax -> app (go f.A |> Array.windowed n |> Array.map (fun w ->
-        let max = w |> Array.maxBy (function | n when Single.IsNaN n -> Single.MinValue | n -> n)
-        if Single.IsNaN max then nanf else w |> Array.findIndex (fun x -> x = max) |> float32))
+        w
+        |> Array.mapi (fun i x -> i, x)
+        |> Array.maxBy (fun (_, x) -> if Single.IsNaN x then Single.MinValue else x)
+        |> fst
+        |> float32))
       | Sum    -> app (go f.A |> Array.windowed n |> Array.map Array.sum)
       | Prd    -> app (go f.A |> Array.windowed n |> Array.map Array.prd)
-      | MA     -> app (go f.A |> Array.windowed n |> Array.map (fun a ->
-        let a = a |> Array.filter (not << Single.IsNaN)
-        if a.Length = 0 then 0f else a |> Array.average))
+      | MA     -> app (go f.A |> Array.windowed n |> Array.map Array.average)
       | ExpMA  ->
         let k = 2f / (float32 n + 1f)
         let mutable prev = 0f
@@ -109,15 +113,10 @@ let eval (l : int) (refs : Map<string, float32 []>) (st : Ast) : float32 [] =
         ret
       | GeomMA ->
         app (go f.A |> Array.windowed n |> Array.map (fun w ->
-          let w = w |> Array.filter (not << Single.IsNaN)
-          if w |> Array.contains 0f then nanf
-          else
-            let product = Array.fold (fun acc x -> acc * x) 1f w
-            Math.Pow (float product, 1.0 / float w.Length) |> float32))
-      | HarmMA ->
-        app (go f.A |> Array.windowed n |> Array.map (fun w ->
-          let w = w |> Array.filter (not << Single.IsNaN)
-          if w |> Array.contains 0f then nanf else float32 w.Length / (w |> Array.sumBy (fun x -> 1f / x))))
+          let prd = Array.fold (fun acc x -> acc * x) 1f w
+          Math.Pow (float prd, 1. / float n) |> float32))
+      | HarmMA -> app (go f.A |> Array.windowed n |> Array.map (fun w ->
+        float32 n / (w |> Array.sumBy (fun x -> 1f / x))))
       | Variance     -> app (go f.A |> Array.windowed n |> Array.map (fun w ->
         Array.sumBy (fun x -> (x - Array.average w) ** 2f) w / float32 (w.Length - 1)))
       | Norm         -> app (go f.A |> Array.windowed n |> Array.map (fun w ->
@@ -158,9 +157,6 @@ let eval (l : int) (refs : Map<string, float32 []>) (st : Ast) : float32 [] =
         Array.unzip w ||> Array.map2 (-) |> Array.prd))
       | ProdOfSums -> app (Array.zip (go f.A) (go f.B) |> Array.windowed n |> Array.map (fun w ->
         Array.unzip w ||> Array.map2 (+) |> Array.prd))
-  go st |> Array.map (fun x ->
-    if Single.IsPositiveInfinity x || Single.IsNegativeInfinity x
-    then nanf
-    else x)
+  go st
 
   

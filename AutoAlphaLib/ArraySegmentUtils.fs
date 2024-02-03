@@ -21,25 +21,15 @@ let inline max (array : _ ArraySegment) =
 let argMin (xs : float32 ArraySegment) : float32 =
   let mutable res = Single.MaxValue
   let mutable idx = 0
-  for i=0 to xs.Count - 1 do let curr = xs[i] in idx <- if curr < res then res <- curr; i else idx
+  for i=0 to xs.Count - 1 do let curr = xs[i] in if curr < res then res <- curr; idx <- i
   float32 idx
 
 [<MethodImpl(MethodImplOptions.AggressiveInlining)>]
 let argMax (xs : float32 ArraySegment) : float32 =
   let mutable res = Single.MinValue
   let mutable idx = 0
-  for i=0 to xs.Count - 1 do let curr = xs[i] in idx <- if curr > res then res <- curr; i else idx
+  for i=0 to xs.Count - 1 do let curr = xs[i] in if curr > res then res <- curr; idx <- i
   float32 idx
-  
-[<MethodImpl(MethodImplOptions.AggressiveInlining)>]
-let inline findIndex predicate (array: _ ArraySegment) =
-  let len = array.Count
-  let rec go n =
-    if n >= len then raise (Exception "Eval.ArraySegment.findIndex")
-    elif predicate array[n]
-      then n
-      else go (n + 1)
-  go 0
   
 [<MethodImpl(MethodImplOptions.AggressiveInlining)>]
 let inline average (array: 'T ArraySegment) =
@@ -63,38 +53,17 @@ let windowed n (array: 'T []) : 'T ArraySegment seq =
   
 [<MethodImpl(MethodImplOptions.AggressiveInlining)>]
 let inline pearsons (a : float32 ArraySegment) (b : float32 ArraySegment) =
-  // let mutable n = 0f
-  // let mutable r = 0f
-  // let mutable meanA = 0f
-  // let mutable meanB = 0f
-  // let mutable varA = 0f
-  // let mutable varB = 0f
-  // for i = 0 to a.Count - 1 do
-  //   let currentA, currentB = a[i], b[i]
-  //   let deltaA = currentA - meanA
-  //   let scaleDeltaA = deltaA / (n + 1f)
-  //   let deltaB = currentB - meanB
-  //   let scaleDeltaB = deltaB / (n + 1f)
-  //   meanA <- meanA + scaleDeltaA
-  //   meanB <- meanB + scaleDeltaB
-  //   varA <- varA + scaleDeltaA * deltaA * (n - 1f)
-  //   varB <- varB + scaleDeltaB * deltaB * (n - 1f)
-  //   r <- r + (deltaA * deltaB * (n - 1f)) / n
-  // r / sqrt (varA * varB)
-  let mutable aAcc = 0f
-  let mutable bAcc = 0f
-  let mutable abAcc = 0f
-  let mutable asAcc = 0f
-  let mutable bsAcc = 0f
+  let avgA, avgB = a |> average, b |> average
+  let mutable num = 0f
+  let mutable denomA = 0f
+  let mutable denomB = 0f
   for i = 0 to a.Count - 1 do
-    let a, b = a[i], b[i]
-    aAcc <- aAcc + a
-    bAcc <- bAcc + b
-    abAcc <- abAcc + (a * b)
-    asAcc <- asAcc + (a * a)
-    bsAcc <- bsAcc + (b * b)
-  let n = float32 a.Count
-  ((n * abAcc) - (aAcc * bAcc)) / sqrt (((n * asAcc) - (aAcc * aAcc)) * ((n * bsAcc) - (bAcc * bAcc)))
+    let deltaA = a[i] - avgA
+    let deltaB = b[i] - avgB
+    num <- num + deltaA * deltaB
+    denomA <- denomA + deltaA * deltaA
+    denomB <- denomB + deltaB * deltaB
+  num / sqrt (denomA * denomB)
 
 module Array =
   let inline create (count: int) (value: 'T) =
