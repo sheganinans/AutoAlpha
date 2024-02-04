@@ -366,14 +366,14 @@ let test (x : Ast) =
     x.Iter (fun a ->
       match a with
       | Ref _ | Const _ -> ()
-      | Trig f -> m <- m |> Map.change (TrigFn f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
-      | Unary f -> m <- m |> Map.change (UnaryFn f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
-      | Binary f -> m <- m |> Map.change (BinaryFn f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
+      | Trig    f -> m <- m |> Map.change (TrigFn    f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
+      | Unary   f -> m <- m |> Map.change (UnaryFn   f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
+      | Binary  f -> m <- m |> Map.change (BinaryFn  f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
       | Logical f -> m <- m |> Map.change (LogicalFn f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
-      | Math f -> m <- m |> Map.change (MathFn f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
-      | Math2 f -> m <- m |> Map.change (Math2Fn f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
-      | Agg f -> m <- m |> Map.change (AggFn f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
-      | Agg2 f -> m <- m |> Map.change (Agg2Fn f.Fn) (function None -> Some 1 | Some x -> Some (x + 1)))
+      | Math    f -> m <- m |> Map.change (MathFn    f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
+      | Math2   f -> m <- m |> Map.change (Math2Fn   f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
+      | Agg     f -> m <- m |> Map.change (AggFn     f.Fn) (function None -> Some 1 | Some x -> Some (x + 1))
+      | Agg2    f -> m <- m |> Map.change (Agg2Fn    f.Fn) (function None -> Some 1 | Some x -> Some (x + 1)))
     [
       Chart.Line ([|0..a.Length-1|], a, Name="reference")
       Chart.Line ([|0..b.Length-1|], b, Name="ssa")
@@ -435,25 +435,25 @@ let x40 = Agg {| Fn = AggFn.Sum; N = n; A = Ref "foo" |}
 let x41 = Agg {| Fn = AggFn.Prd; N = n; A = Ref "foo" |}
 let x42 = Agg {| Fn = AggFn.MA; N = n; A = Ref "foo" |}
 let x43 = Agg {| Fn = AggFn.ExpMA; N = n; A = Ref "foo" |}
-let x46 = Agg {| Fn = AggFn.Variance; N = n; A = Ref "foo" |}
-let x47 = Agg {| Fn = AggFn.Norm; N = n; A = Ref "foo" |}
-let x48 = Agg {| Fn = AggFn.SumOfSquares; N = n; A = Ref "foo" |}
+let x44 = Agg {| Fn = AggFn.Variance; N = n; A = Ref "foo" |}
+let x45 = Agg {| Fn = AggFn.Norm; N = n; A = Ref "foo" |}
+let x46 = Agg {| Fn = AggFn.SumOfSquares; N = n; A = Ref "foo" |}
 
-let x49 = Agg2 {| Fn = Agg2Fn.Correlation; N = n; A = Ref "foo"; B = Ref "bar" |}
-let x50 = Agg2 {| Fn = Agg2Fn.Covariance; N = n; A = Ref "foo"; B = Ref "bar" |}
-let x51 = Agg2 {| Fn = Agg2Fn.CosineSimilarity; N = n; A = Ref "foo"; B = Ref "bar" |}
-let x52 = Agg2 {| Fn = Agg2Fn.Distance; N = n; A = Ref "foo"; B = Ref "bar" |}
-let x53 = Agg2 {| Fn = Agg2Fn.Dot; N = n; A = Ref "foo"; B = Ref "bar" |}
-let x54 = Agg2 {| Fn = Agg2Fn.ProdOfDiff; N = n; A = Ref "foo"; B = Ref "bar" |}
-let x55 = Agg2 {| Fn = Agg2Fn.ProdOfSums; N = n; A = Ref "foo"; B = Ref "bar" |}
+let x47 = Agg2 {| Fn = Agg2Fn.Correlation; N = n; A = Ref "foo"; B = Ref "bar" |}
+let x48 = Agg2 {| Fn = Agg2Fn.Covariance; N = n; A = Ref "foo"; B = Ref "bar" |}
+let x49 = Agg2 {| Fn = Agg2Fn.CosineSimilarity; N = n; A = Ref "foo"; B = Ref "bar" |}
+let x50 = Agg2 {| Fn = Agg2Fn.Distance; N = n; A = Ref "foo"; B = Ref "bar" |}
+let x51 = Agg2 {| Fn = Agg2Fn.Dot; N = n; A = Ref "foo"; B = Ref "bar" |}
+let x52 = Agg2 {| Fn = Agg2Fn.ProdOfDiff; N = n; A = Ref "foo"; B = Ref "bar" |}
+let x53 = Agg2 {| Fn = Agg2Fn.ProdOfSums; N = n; A = Ref "foo"; B = Ref "bar" |}
 
 let xs = [|
   x1;x2;x3;x4;x5;x6;x7;x8;x9
   x10;x11;x12;x13;x14;x15;x16;x17;x18;x19
   x20;x21;x22;x23;x24;x25;x26;x27;x28;x29
   x30;x31;x32;x33;x34;x35;x36;x37;x38;x39
-  x40;x41;x42;x43;        x46;x47;x48;x49
-  x50;x51;x52;x53;x54;x55
+  x40;x41;x42;x43;x44;x45;x46;x47;x48;x49
+  x50;x51;x52;x53
 |]
 
 //xs |> Array.iter test
