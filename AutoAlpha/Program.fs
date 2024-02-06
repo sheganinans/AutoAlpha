@@ -30,7 +30,7 @@ type TrainTestSplit =
   {
     Ticker : string
     Train : Data []
-    Test : Data []
+    Test  : Data []
   }
   
 type ReturnByHorizon =
@@ -59,16 +59,14 @@ let trainTestSplit (data : TickerData) : TrainTestSplit pseq =
       })
 
 let toHorizon (horizon : int) (refs : Refs) : float32 [] =
-  let app = Array.create (horizon-1) nanf
-  let prices = refs["AvgPrices"]
-  prices |> Array.windowed horizon |> Array.map (fun r -> (r[horizon-1] - r[0]) / r[0]) |> Array.append app
+  refs["AvgPrices"]
+  |> Array.windowed horizon
+  |> Array.map (fun r -> (r[horizon-1] - r[0]) / r[0])
+  |> Array.append (Array.create (horizon-1) nanf)
 
-let toCorr (res : float32 []) (v : float32 []) : float32 =
-  let zi = Array.zip res v |> Array.skipWhile (fun (a,b) -> Single.IsNaN a || Single.IsNaN b)
-  let res, v = zi |> Array.unzip
-  if res.Length = 0 then 0f else
-    let ret = ArraySegmentUtils.pearsons (ArraySegment res) (ArraySegment v)
-    if Single.IsNaN ret then 0f else ret
+let toCorr (a : float32 []) (b : float32 []) : float32 =
+  let a, b = Array.zip a b |> Array.skipWhile (fun (a,b) -> Single.IsNaN a || Single.IsNaN b) |> Array.unzip
+  if a.Length = 0 then nanf else ArraySegmentUtils.pearsons (ArraySegment a) (ArraySegment b)
 
 let toRefs (data: TickerData) : string [] =
   data |> Seq.head |> _.Value |> Seq.head |> _.Value |> Map.keys |> Array.ofSeq
@@ -83,25 +81,35 @@ let retsByHorizon (horizons : int []) (trainTestSplit : TrainTestSplit []) =
         Train = tts.Train |> Array.map (fun d -> d.Date, toHorizon h d.Refs) |> Map.ofArray
         Test  = tts.Test  |> Array.map (fun d -> d.Date, toHorizon h d.Refs) |> Map.ofArray
       }))
-  |> Map.ofSeq 
+  |> Map.ofSeq
 
 let train () =
   let data = readData ()
   let refs = toRefs data
   let pop = NextGen.genLevel1 refs
   let trainTestSplit = trainTestSplit data |> Array.ofSeq
+  let horizons = [|2;5;10|]
+  let rets = retsByHorizon horizons trainTestSplit
   let dataByTicker = trainTestSplit |> Array.groupBy _.Ticker |> Map.ofArray
-
   let ssas = pop |> Array.mapi (fun i c -> i, SSAEval.compile c)
+
   dataByTicker |> PSeq.collect (fun kv ->
     let ticker, trainTestSplits = kv.Key, kv.Value
     printfn $"eval: {ticker}"
+    let len = trainTestSplit |> Seq.head |> _.Train |> Seq.head |> _.Refs |> Seq.head |> _.Value.Length
     ssas |> Array.collect (fun (i, ssa) ->
       trainTestSplits |> Array.collect (fun tts ->
         tts.Train |> Array.map (fun data ->
-          let len = data.Refs |> Seq.head |> _.Value.Length
-          (tts.Ticker, data.Date), {| Ast = pop[i]; Res = SSAEval.eval len {Refs = data.Refs} ssa |}))))
-  |> Map.ofSeq
+          let res = SSAEval.eval len {Refs = data.Refs} ssa
+          {|
+            Ticker = tts.Ticker
+            Date = data.Date
+            Ast = pop[i]
+            Corrs =
+              horizons
+              |> Array.map (fun h -> h, try toCorr res rets[tts.Ticker, h].Train[data.Date] with _ -> nanf)
+              |> Map.ofArray
+          |}))))
 
 train () |> Seq.length |> printfn "%A"
 
