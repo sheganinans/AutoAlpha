@@ -128,7 +128,7 @@ let readFile (f : string) =
     let ds = ((f.Split '/' |> Array.last).Split('.')[0]).Split '-'
     DateTime (int ds[0], int ds[1], int ds[2])
 
-  if timeWithIdx.Length = 0 then d, Map.empty
+  if timeWithIdx.Length = 0 then None
   else
     let size    = rowGroup.Column(2).LogicalReader<uint>().ReadAll   n |> Array.map float32
     let price   = rowGroup.Column(4).LogicalReader<float>().ReadAll  n |> Array.map float32
@@ -198,7 +198,8 @@ let readFile (f : string) =
         else if j = 0 then noPrev () else prev j
         currTime <- currTime.Add (TimeSpan (0, 1, 0))
     
-    d, Map.empty
+    Some
+      (d, Map.empty
         .Add("Counts", counts)
         .Add("Volumes", volumes)
         .Add("AvgPrices", avgPrices)
@@ -210,7 +211,7 @@ let readFile (f : string) =
         .Add("AskSizeAvgs", askSizeAvgs)
         .Add("AskAvgs", askAvgs)
         .Add("AskPriceDiff", askPriceDiff)
-        .Add("SpreadAvgs", spreadAvgs)
+        .Add("SpreadAvgs", spreadAvgs))
 
 let readFiles (root : string) (tickers : string []) : TickerData =
   let tickers = tickers |> Set.ofArray
@@ -221,7 +222,7 @@ let readFiles (root : string) (tickers : string []) : TickerData =
     let files = folder |> Directory.GetFiles |> Array.filter (fun f -> f.EndsWith ".parquet.lz4")
     let ticker = folder.Split('/') |> Array.last
     let data = files |> Array.map readFile
-    ticker, data |> Map.ofSeq)
+    ticker, data |> Seq.choose id |> Map.ofSeq)
   |> Map.ofSeq
   
 let evolve () =
