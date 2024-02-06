@@ -41,15 +41,15 @@ type ReturnByHorizon =
     Test  : Map<DateTime, float32 []>
   }
 
-let testTrainSplit (data : TickerData) : TrainTestSplit pseq =
+let trainTestSplit (data : TickerData) : TrainTestSplit pseq =
     data |> PSeq.map (fun kv ->
       let ticker = kv.Key
       let data = kv.Value
       if not (Directory.Exists $"./charts/{ticker}") then Directory.CreateDirectory $"./charts/{ticker}" |> ignore
-      let SPLIT = 0.8
-      let TAKE = int (SPLIT * float data.Count)
-      let trainDates = data |> Map.keys |> Seq.sort |> Seq.take TAKE |> Seq.toArray
-      let testDates  = data |> Map.keys |> Seq.sort |> Seq.skip TAKE |> Seq.toArray
+      let SPLIT_PERC = 0.8
+      let SPLIT = int (SPLIT_PERC * float data.Count)
+      let trainDates = data |> Map.keys |> Seq.sort |> Seq.take SPLIT |> Seq.toArray
+      let testDates  = data |> Map.keys |> Seq.sort |> Seq.skip SPLIT |> Seq.toArray
       let trainData = trainDates |> Array.map (fun d -> d, data[d])
       let testData  = testDates |> Array.map (fun d -> d, data[d])
       {
@@ -76,14 +76,12 @@ let toRefs (data: TickerData) : string [] =
 let retsByHorizon (horizons : int []) (trainTestSplit : TrainTestSplit []) =
   horizons |> PSeq.collect (fun h ->
     trainTestSplit |> Array.map (fun tts ->
-      let train = tts.Train |> Array.map (fun d -> d.Date, toHorizon h d.Refs)
-      let test  = tts.Test  |> Array.map (fun d -> d.Date, toHorizon h d.Refs)
       (tts.Ticker, h),
       {
         Ticker = tts.Ticker
         Horizon = h 
-        Train = train |> Map.ofArray
-        Test = test |> Map.ofArray
+        Train = tts.Train |> Array.map (fun d -> d.Date, toHorizon h d.Refs) |> Map.ofArray
+        Test  = tts.Test  |> Array.map (fun d -> d.Date, toHorizon h d.Refs) |> Map.ofArray
       }))
   |> Map.ofSeq 
 
@@ -91,7 +89,7 @@ let train () =
   let data = readData ()
   let refs = toRefs data
   let pop = NextGen.genLevel1 refs
-  let trainTestSplit = testTrainSplit data |> Array.ofSeq
+  let trainTestSplit = trainTestSplit data |> Array.ofSeq
   let dataByTicker = trainTestSplit |> Array.groupBy _.Ticker |> Map.ofArray
 
   let ssas = pop |> Array.mapi (fun i c -> i, SSAEval.compile c)
@@ -100,11 +98,9 @@ let train () =
     printfn $"eval: {ticker}"
     ssas |> Array.collect (fun (i, ssa) ->
       trainTestSplits |> Array.collect (fun tts ->
-        let train, ticker = tts.Train, tts.Ticker
-        train |> Array.map (fun data ->
-          let refs, date = data.Refs, data.Date
-          let len = refs |> Seq.head |> _.Value.Length
-          (ticker, date), {| Ast = pop[i]; Res = SSAEval.eval len {Refs = refs} ssa|}))))
+        tts.Train |> Array.map (fun data ->
+          let len = data.Refs |> Seq.head |> _.Value.Length
+          (tts.Ticker, data.Date), {| Ast = pop[i]; Res = SSAEval.eval len {Refs = data.Refs} ssa |}))))
   |> Map.ofSeq
 
 train () |> Seq.length |> printfn "%A"
