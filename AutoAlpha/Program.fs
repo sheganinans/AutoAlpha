@@ -82,18 +82,14 @@ let retsByHorizon (horizons : int []) (trainTestSplit : TrainTestSplit []) =
       }))
   |> Map.ofSeq
 
-let PHI = 1.6180339887498948482045868343656381177203091798057628621354486227
 
-let _horizons = Array.init 8 (fun i -> int <| 2. * (PHI**(float i)))
-
-_horizons |> Array.iter (printfn "%A")
 
 let train () =
   let data = readData ()
   let refs = toRefs data
   let pop = NextGen.genLevel1 refs
   let trainTestSplit = trainTestSplit data |> Array.ofSeq
-  let horizons = _horizons
+  let horizons = NextGen._horizons
   let rets = retsByHorizon horizons trainTestSplit
   let dataByTicker = trainTestSplit |> Array.groupBy _.Ticker |> Map.ofArray
   let ssas = pop |> Array.mapi (fun i c -> i, SSAEval.compile c)
@@ -135,15 +131,14 @@ let train_old () =
     //let testDates  = data |> Map.keys |> Seq.sort |> Seq.skip TAKE |> Seq.toArray
     let trainData = trainDates |> Array.map (fun d -> d, data[d])
     //let testData = testDates |> Array.map (fun d -> d, data[d])
-    let retHorizons = _horizons
+    let retHorizons = NextGen._horizons
     let testRets =
       trainData |> Array.map (fun (d, data) ->
         let prices = data["AvgPrices"]
         d,
         (retHorizons |> Array.map (fun h ->
           let app = Array.create (h-1) nanf
-          h,
-          prices |> Array.windowed h |> Array.map (fun r -> (r[h-1] - r[0]) / r[0]) |> Array.append app))
+          h, prices |> Array.windowed h |> Array.map (fun r -> (r[h-1] - r[0]) / r[0]) |> Array.append app))
         |> Map.ofArray) |> Map.ofArray
     //let testData  = testDates |> Array.map (fun d -> d, data[d])
     printfn $"eval: {ticker}"
