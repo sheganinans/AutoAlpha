@@ -82,8 +82,6 @@ let retsByHorizon (horizons : int []) (trainTestSplit : TrainTestSplit []) =
       }))
   |> Map.ofSeq
 
-
-
 let train () =
   let data = readData ()
   let refs = toRefs data
@@ -115,7 +113,7 @@ let train () =
 type EvalResMap = Map<string * DateTime, EvalRes>
 
 let train_old () =
-  let data = readData ()
+  let data = readFiles "/home/jinn/src/AutoAlpha/full_data/"
   let refs = data |> Seq.head |> _.Value |> Seq.head |> _.Value |> Map.keys |> Array.ofSeq
   let pop = NextGen.genLevel1 refs
   let ssas = ([|0..pop.Length-1|], pop) ||> Array.map2 (fun i c -> i, SSAEval.compile c)
@@ -137,8 +135,7 @@ let train_old () =
         let prices = data["AvgPrices"]
         d,
         (retHorizons |> Array.map (fun h ->
-          let app = Array.create (h-1) nanf
-          h, prices |> Array.windowed h |> Array.map (fun r -> (r[h-1] - r[0]) / r[0]) |> Array.append app))
+          h, prices |> Array.windowed h |> Array.map (fun r -> (r[h-1] - r[0]) / r[0])))
         |> Map.ofArray) |> Map.ofArray
     //let testData  = testDates |> Array.map (fun d -> d, data[d])
     printfn $"eval: {ticker}"
@@ -151,7 +148,7 @@ let train_old () =
           Date = date
           Ast = pop[i]
           Corrs = testRets[date] |> Map.map (fun _ v ->
-            let zi = Array.zip res v |> Array.skipWhile (fun (a,b) -> Single.IsNaN a || Single.IsNaN b)
+            let zi = Array.zip (res |> Array.take v.Length) v |> Array.skipWhile (fun (a,b) -> Single.IsNaN a || Single.IsNaN b)
             let res, v = zi |> Array.unzip
             if res.Length = 0 then nanf else ArraySegmentUtils.pearsons (ArraySegment res) (ArraySegment v))
         }))
@@ -169,26 +166,19 @@ let eval_stats () =
       [|
         for expr in res do
           let corrs = expr |> Array.map _.Corrs
-          let twos = corrs |> Array.map (fun c -> c[2])
-          let fives = corrs |> Array.map (fun c -> c[5])
-          let tens = corrs |> Array.map (fun c -> c[10])
-          yield (expr[0].Ast, 2), twos
-          yield (expr[0].Ast, 5), fives
-          yield (expr[0].Ast, 10), tens
+          for h in NextGen._horizons do
+            yield (expr[0].Ast, h), corrs |> Array.map (fun c -> c[h]) |> Array.filter (fun n -> not (Single.IsNaN n || Single.IsInfinity n))
       |])
     |> PSeq.groupBy fst
     |> PSeq.map (fun (k, vs) ->
-      let vs = vs |> Seq.map snd |> Array.ofSeq |> Array.collect id |> Array.filter (fun n -> not (Single.IsNaN n || Single.IsInfinity n))
+      let vs = vs |> Seq.map snd |> Array.ofSeq |> Array.collect id
       if vs.Length < 100 then None else Some {| Key = k; Value = vs; Avg = vs |> Array.average |})
     |> PSeq.choose id
-    |> Seq.toArray
-  
-  res
-  |> Array.filter (fun x -> abs x.Avg > 0.1f)
-  |> Array.groupBy (_.Key >> snd)
-  |> Array.map (fun (k, v) -> k, v |> Array.map (_.Avg >> abs) |> Array.average)
-  |> Array.sortByDescending snd
-  |> Array.iter (fun (k, v) -> printfn $"{k}: {v}")
+    |> PSeq.filter (fun x -> abs x.Avg > 0.1f)
+    // |> PSeq.groupBy (_.Key >> snd)
+    // |> PSeq.map (fun (k, v) -> k, v |> Seq.map (_.Avg >> abs) |> Seq.average)
+    // |> Seq.sortByDescending snd
+    // |> Seq.iter (fun (k, v) -> printfn $"{k}: {v}")
   
   res
   |> PSeq.iter (fun x ->
@@ -196,5 +186,5 @@ let eval_stats () =
     Chart.Histogram x.Value
     |> Chart.withTitle $"{i}s"
     |> Chart.saveHtml $"./train_charts/%0.5f{x.Avg}-{i}-{ast}.html")
-  
-eval_stats ()
+
+//eval_stats ()

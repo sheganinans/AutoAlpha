@@ -31,8 +31,8 @@ let genLevel1 (refs : string []) =
   let bs = crosses |> Array.map (fun (a,b) -> Binary {| Fn = BinaryFn.Add; A = a; B = b |})
   let bs = binaries |> Array.collect (fun f -> bs |> Array.map (fun (Binary b) -> Binary {| b with Fn = f |}))
   
-  let ls = crosses |> Array.map (fun (a,b) -> Logical {| Fn = LogicalFn.And; A = a; B = b |})
-  let ls = logicals |> Array.collect (fun f -> ls |> Array.map (fun (Logical l) -> Logical {| l with Fn = f |}))
+  //let ls = crosses |> Array.map (fun (a,b) -> Logical {| Fn = LogicalFn.And; A = a; B = b |})
+  //let ls = logicals |> Array.collect (fun f -> ls |> Array.map (fun (Logical l) -> Logical {| l with Fn = f |}))
   
   let crossM = cross fs maths |> Array.ofSeq
   let ms = refs |> Array.map (fun f -> Math {| Fn = MathFn.Log; F = 0f; A = f |})
