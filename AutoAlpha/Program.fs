@@ -154,7 +154,7 @@ let train_old () =
         }))
     File.WriteAllBytes ($"./train_eval_res/{ticker}.smoosh", enc res |> Array.ofSeq))
 
-train_old ()
+//train_old ()
 
 let eval_stats () =
   let dec = mkDecoder<EvalRes [] []> ()
@@ -175,10 +175,12 @@ let eval_stats () =
       if vs.Length < 100 then None else Some {| Key = k; Value = vs; Avg = vs |> Array.average |})
     |> PSeq.choose id
     |> PSeq.filter (fun x -> abs x.Avg > 0.1f)
-    // |> PSeq.groupBy (_.Key >> snd)
-    // |> PSeq.map (fun (k, v) -> k, v |> Seq.map (_.Avg >> abs) |> Seq.average)
-    // |> Seq.sortByDescending snd
-    // |> Seq.iter (fun (k, v) -> printfn $"{k}: {v}")
+  
+  // res
+  // |> PSeq.groupBy (_.Key >> snd)
+  // |> PSeq.map (fun (k, v) -> k, v |> Seq.map (_.Avg >> abs) |> Seq.average)
+  // |> Seq.sortByDescending snd
+  // |> Seq.iter (fun (k, v) -> printfn $"{k}: {v}")
   
   res
   |> PSeq.iter (fun x ->
@@ -188,3 +190,33 @@ let eval_stats () =
     |> Chart.saveHtml $"./train_charts/%0.5f{x.Avg}-{i}-{ast}.html")
 
 //eval_stats ()
+
+
+open AutoAlphaLib.Ast
+
+let WIN = 200u
+
+let SubExpr = Binary {| Fn = Add; A = Ref "foo"; B = Const 2f |}
+let EE = Agg {| Fn = Max; N = WIN; A = SubExpr |}
+let EE2 = Agg {| Fn = ArgMax; N = WIN; A = SubExpr |}
+
+open AutoAlphaLib.SSASetEval
+
+[| EE; EE2 |] |> compileSet |> Array.iter (printfn "%A")
+
+let ExtExpr = Agg {|
+ Fn = ArgMin
+ N = WIN
+ A = Unary {|
+   Fn = UnaryFn.Exp
+   A = Binary {|
+     Fn = Mul
+     A = Agg {| Fn = Max; N = WIN; A = SubExpr |}
+     B = Agg {| Fn = ArgMax; N = WIN; A = SubExpr |} |} |} |}
+let Expr__ = Binary {| Fn = Add; A = ExtExpr; B = ExtExpr |}
+let Expr_ = Binary {| Fn = Mul; A = Expr__; B = Expr__ |}
+let Expr = Binary {| Fn = Sub; A = Expr_; B = Expr_ |}
+
+//open AutoAlphaLib.SSAAst
+
+//compileSet [| Expr; Expr |] |> Array.iter (printfn "%A")

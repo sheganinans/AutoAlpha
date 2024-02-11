@@ -3,17 +3,10 @@ module AutoAlphaLib.ReferenceEval
 #nowarn "3517"
 
 open System
-open System.Linq
-open System.Runtime.CompilerServices
 
+open ArrayUtils
 open AutoAlphaLib.Ast
 
-module private Array =
-  [<MethodImpl(MethodImplOptions.AggressiveInlining)>]
-  let inline prd (xs : 't []) : 't =
-    let mutable acc = LanguagePrimitives.GenericOne<'t>
-    for i = 0 to xs.Length - 1 do acc <- Checked.(*) acc xs[i]
-    acc
 
 let eval (l : int) (refs : Map<string, float32 []>) (st : Ast) : float32 [] =
   //let l = (refs |> Seq.head).Value.Length
@@ -22,22 +15,6 @@ let eval (l : int) (refs : Map<string, float32 []>) (st : Ast) : float32 [] =
     match t with
     | Ref r -> refs[r]
     | Const c -> Array.create l c
-    | Trig f ->
-      let fn = 
-        match f.Fn with
-        | Sin   -> sin
-        | Cos   -> cos
-        | Tan   -> tan
-        | Sinh  -> sinh
-        | Cosh  -> cosh
-        | Tanh  -> tanh
-        | ASin  -> asin
-        | ASinh -> float >> Math.Asinh  >> float32
-        | ACos  -> acos
-        | ACosh -> float >> Math.Acosh >> float32
-        | ATan  -> atan
-        | ATanh -> float >> Math.Atanh >> float32
-      go f.A |> Array.map fn
     | Unary f ->
       let fn = 
         match f.Fn with
@@ -45,29 +22,15 @@ let eval (l : int) (refs : Map<string, float32 []>) (st : Ast) : float32 [] =
         | Abs    -> abs
         | Recip  -> fun x -> 1f / x
         | NatLog -> log
+        | SqRoot -> sqrt
+        | Sq     -> fun x -> x * x
         | Exp    -> exp
-        | Log2 -> fun x -> log x / log 2f
         | Sigmoid -> fun x -> 1f / (1f + exp -x)
         | Sign   -> fun x -> if x > 0f then 1f else -1f
       go f.A |> Array.map fn
     | Binary f ->
       let fn = match f.Fn with | Add -> (+) | Sub -> (-) | Mul -> (*) | Div -> (/)
       (go f.A, go f.B) ||> Array.map2 fn
-    | Logical f ->
-      let fn a b =
-        match f.Fn with
-        | Eq -> if Numerical.fuzzyEq a b then 1f else 0f
-        | Gt -> if a > b then 1f else 0f
-        | Or  -> if a > 0f || b > 0f then 1f else 0f
-        | And -> if a > 0f && b > 0f then 1f else 0f
-      (go f.A, go f.B) ||> Array.map2 fn
-    | Math f ->
-      let fn a =
-        match f.Fn with
-        | Pow  -> Math.Pow (float a,      float f.F) |> float32
-        | Root -> Math.Pow (float a, 1. / float f.F) |> float32
-        | Log  -> Math.Log (float a,      float f.F) |> float32
-      go f.A |> Array.map fn
     | Math2 f ->
       match f.Fn with
       | AddMultiply -> (go f.A, go f.B) ||> Array.map2 (fun a b -> (a + b) * f.F)

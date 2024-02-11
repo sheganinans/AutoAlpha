@@ -11,9 +11,12 @@
     <Compile Include="Ast.fs" />
     <Compile Include="Numerical.fs" />
     <Compile Include="ArraySegmentUtils.fs" />
+    <Compile Include="ArrayUtils.fs" />
     <Compile Include="SIMDUtils.fs" />
     <Compile Include="ReferenceEval.fs" />
+    <Compile Include="SSAAst.fs" />
     <Compile Include="SSAEval.fs" />
+    <Compile Include="SSASetEval.fs" />
     <Compile Include="NextGen.fs" />
     <Compile Include="Evolution.fs" />
   </ItemGroup>
