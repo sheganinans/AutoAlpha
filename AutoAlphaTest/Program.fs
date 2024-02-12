@@ -143,11 +143,11 @@ type AstGen () =
     Gen.sized tree' |> Arb.fromGen
 
 type Fns =
-  | UnaryFn of UnaryFn
+  | UnaryFn  of UnaryFn
   | BinaryFn of BinaryFn
-  | Math2Fn of Math2Fn
-  | AggFn of AggFn
-  | Agg2Fn of Agg2Fn
+  | Math2Fn  of Math2Fn
+  | AggFn    of AggFn
+  | Agg2Fn   of Agg2Fn
   
 let properties =
   testList "Ast Tests" [
@@ -176,19 +176,6 @@ let properties =
               |> Chart.withTitle $"{asts[i]}"
               |> Chart.saveHtml $"./{i}.html")
             raise err
-          //   asts |> Array.iter (printfn "%A")
-          //   printfn ""
-            // File.WriteAllText
-            //   ( $"./{i}.instr.txt"
-            //   , $"""{asts |> Array.map (fun a -> $"{a}\n") |> String.Concat}{a |> Array.collect id |> Array.map (fun x -> $"{x}\n") |> String.Concat}{b |> Array.map (fun x -> $"{x}\n") |> String.Concat}"""
-            //   )
-            // File.WriteAllText
-            //   ( $"./{i}.nums.txt"
-            //   , $"""{((x, y) ||> Array.map2 (fun x y ->
-            //       [|(x, y) ||> Array.map2 (fun x y -> $"%0.4f{x} %0.4f{y}\n") |> String.Concat; "\n"|] |> String.Concat)
-            //      |> String.Concat)}"""
-            //   )
-            //i <- i + 1
   ]
 
 Tests.runTestsWithCLIArgs [] [||] properties |> ignore

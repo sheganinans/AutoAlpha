@@ -56,7 +56,7 @@ let eval (l : int) (ctx : Ctx) (prg : SSA) =
   for t, x in prg do
     match x with
     | Bank  i -> ret <- i
-    | Ref   r -> let vs = ctx.Refs |> Map.find r in for i=0 to l-1 do mem[t][i] <- vs[i]
+    | Ref   r -> let vs = ctx.Refs |> Map.find r in Buffer.BlockCopy (vs, 0, mem[t], 0, l*4)
     | Const c -> Array.vectorWrite mem[t] c // System.Buffer.BlockCopy
     | UnaryFn f ->
       match f.Fn with

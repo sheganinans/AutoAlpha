@@ -11,6 +11,10 @@ open Smoosh.Decoder
 let readData () =
   let dec = mkDecoder<TickerData> ()
   File.ReadAllBytes "./data.smoosh" |> dec
+  
+let saveData (data : TickerData) =
+  let enc = mkEncoder<TickerData> ()
+  File.WriteAllBytes ("./data.smoosh", (enc data |> Array.ofSeq))
 
 type Data =
   {
@@ -62,7 +66,6 @@ let toHorizon (horizon : int) (refs : Refs) : float32 [] =
   refs["AvgPrices"]
   |> Array.windowed horizon
   |> Array.map (fun r -> (r[horizon-1] - r[0]) / r[0])
-  |> Array.append (Array.create (horizon-1) nanf)
 
 let toCorr (a : float32 []) (b : float32 []) : float32 =
   let a, b = Array.zip a b |> Array.skipWhile (fun (a,b) -> Single.IsNaN a || Single.IsNaN b) |> Array.unzip
@@ -83,43 +86,50 @@ let retsByHorizon (horizons : int []) (trainTestSplit : TrainTestSplit []) =
       }))
   |> Map.ofSeq
 
-let train () =
-  let data = readData ()
-  let refs = toRefs data
-  let pop = NextGen.genLevel1 refs
-  let trainTestSplit = trainTestSplit data |> Array.ofSeq
-  let horizons = NextGen._horizons
-  let rets = retsByHorizon horizons trainTestSplit
-  let dataByTicker = trainTestSplit |> Array.groupBy _.Ticker |> Map.ofArray
-  let ssas = pop |> Array.mapi (fun i c -> i, SSAEval.compile c)
-
-  dataByTicker |> PSeq.collect (fun kv ->
-    let ticker, trainTestSplits = kv.Key, kv.Value
-    printfn $"eval: {ticker}"
-    ssas |> Array.collect (fun (i, ssa) ->
-      trainTestSplits |> Array.collect (fun tts ->
-        tts.Train |> Array.map (fun data ->
-          let len = data |> _.Refs |> Seq.head |> _.Value.Length
-          let res = SSAEval.eval len {Refs = data.Refs} ssa
-          {
-            Ticker = tts.Ticker
-            Date = data.Date
-            Ast = pop[i]
-            Corrs =
-              horizons
-              |> Array.map (fun h -> h, toCorr res rets[tts.Ticker, h].Train[data.Date])
-              |> Map.ofArray
-          }))))
+// let train () =
+//   let data = readData ()
+//   let refs = toRefs data
+//   let pop = NextGen.genLevel1 refs
+//   let trainTestSplit = trainTestSplit data |> Array.ofSeq
+//   let horizons = NextGen._horizons
+//   let rets = retsByHorizon horizons trainTestSplit
+//   let dataByTicker = trainTestSplit |> Array.groupBy _.Ticker |> Map.ofArray
+//   let ssas = pop |> Array.mapi (fun i c -> i, SSAEval.compile c)
+//
+//   dataByTicker |> PSeq.collect (fun kv ->
+//     let ticker, trainTestSplits = kv.Key, kv.Value
+//     printfn $"eval: {ticker}"
+//     ssas |> Array.collect (fun (i, ssa) ->
+//       trainTestSplits |> Array.collect (fun tts ->
+//         tts.Train |> Array.map (fun data ->
+//           let len = data |> _.Refs |> Seq.head |> _.Value.Length
+//           let res = SSAEval.eval len {Refs = data.Refs} ssa
+//           {
+//             Ticker = tts.Ticker
+//             Date = data.Date
+//             Ast = pop[i]
+//             Corrs =
+//               horizons
+//               |> Array.map (fun h -> h, toCorr res rets[tts.Ticker, h].Train[data.Date])
+//               |> Map.ofArray
+//           }))))
 
 type EvalResMap = Map<string * DateTime, EvalRes>
 
 let train_old () =
-  let data = readFiles "/home/jinn/src/AutoAlpha/full_data/"
+  let data = readData ()
   let refs = data |> Seq.head |> _.Value |> Seq.head |> _.Value |> Map.keys |> Array.ofSeq
   let pop = NextGen.genLevel1 refs
-  let ssas = ([|0..pop.Length-1|], pop) ||> Array.map2 (fun i c -> i, SSAEval.compile c)
   let enc = mkEncoder<EvalRes [] []> ()
 
+  let prog = SSASetEval.compile pop
+  let m = (prog |> Array.map fst |> Array.max) + 1
+  let r = (prog |> Array.map fst |> Array.filter (fun x -> x < 0) |> Array.map abs |> Array.max)
+  printfn $"l: {prog.Length}, m: {m}, r: {r}"
+  
+  File.WriteAllText ("./prog.txt", $"""{prog |> Array.map (fun (a, b) -> $"{a} <- {b}") |> String.concat "\n"}""")
+  printfn "start!"
+  
   data |> PSeq.iter (fun kv ->
     let ticker = kv.Key
     let data = kv.Value
@@ -131,31 +141,30 @@ let train_old () =
     let trainData = trainDates |> Array.map (fun d -> d, data[d])
     //let testData = testDates |> Array.map (fun d -> d, data[d])
     let retHorizons = NextGen._horizons
-    let testRets =
+    let trainRets =
       trainData |> Array.map (fun (d, data) ->
         let prices = data["AvgPrices"]
         d,
         (retHorizons |> Array.map (fun h ->
           h, prices |> Array.windowed h |> Array.map (fun r -> (r[h-1] - r[0]) / r[0])))
         |> Map.ofArray) |> Map.ofArray
-    //let testData  = testDates |> Array.map (fun d -> d, data[d])
     printfn $"eval: {ticker}"
-    let res = ssas |> Array.map (fun (i, ssa) -> 
+    let res =
       trainData |> Array.map (fun d ->
         let date, data = d
-        let res = SSAEval.eval (data |> Seq.head |> _.Value.Length) {Refs = data} ssa
-        {
-          Ticker = ticker
-          Date = date
-          Ast = pop[i]
-          Corrs = testRets[date] |> Map.map (fun _ v ->
-            let zi = Array.zip (res |> Array.take v.Length) v |> Array.skipWhile (fun (a,b) -> Single.IsNaN a || Single.IsNaN b)
-            let res, v = zi |> Array.unzip
-            if res.Length = 0 then nanf else ArraySegmentUtils.pearsons (ArraySegment res) (ArraySegment v))
-        }))
+        let res = SSASetEval.eval (data |> Seq.head |> _.Value.Length) {Refs = data} prog
+        res |> Array.mapi (fun i r ->
+          {
+            Ticker = ticker
+            Date = date
+            Ast = pop[i]
+            Corrs = retHorizons |> Array.map (fun h ->
+              let hs = trainRets[date].[h]
+              h, toCorr (r |> Array.take hs.Length) hs) |> Map.ofArray
+          }))
     File.WriteAllBytes ($"./train_eval_res/{ticker}.smoosh", enc res |> Array.ofSeq))
 
-//train_old ()
+train_old ()
 
 let eval_stats () =
   let dec = mkDecoder<EvalRes [] []> ()
@@ -280,25 +289,25 @@ let ee =
 
 let ctx : Ctx = {Refs = Map.empty.Add("foo", [|1f..100f|]).Add("bar", [|1f..100f|])}
 
-let x = compile ee
-x |> Array.iter (printfn "%A")
-let y = ee |> Array.map SSAEval.compile
-let a = eval 100 ctx x
-let b = y |> Array.map (SSAEval.eval 100 ctx)
-// if not ((a, b) ||> Array.fold2 (fun acc a b -> acc && (a, b) ||> Array.fold2 (fun acc a b -> acc && Numerical.fuzzyEq a b) true) true)
-// then
-let mutable i = 0
-(a, b) ||> Array.iter2 (fun a b ->
-  i <- i + 1
-  (a, b) ||> Array.iter2 (fun a b -> printf $"%0.4f{a} %0.4f{b} ")
-  printfn ""
-  [
-    Chart.Line ([|1f..1000f|], a, Name="ssa set")
-    Chart.Line ([|1f..1000f|], b, Name="ssa")
-  ]
-  |> Chart.combine
-  |> Chart.withTitle $"{(a,b) ||> Array.fold2 (fun acc a b -> acc && acc && Numerical.fuzzyEq a b) true} {i}"
-  |> Chart.saveHtml $"./{i}.html")
+// let x = compile ee
+// x |> Array.iter (printfn "%A")
+// let y = ee |> Array.map SSAEval.compile
+// let a = eval 100 ctx x
+// let b = y |> Array.map (SSAEval.eval 100 ctx)
+// // if not ((a, b) ||> Array.fold2 (fun acc a b -> acc && (a, b) ||> Array.fold2 (fun acc a b -> acc && Numerical.fuzzyEq a b) true) true)
+// // then
+// let mutable i = 0
+// (a, b) ||> Array.iter2 (fun a b ->
+//   i <- i + 1
+//   (a, b) ||> Array.iter2 (fun a b -> printf $"%0.4f{a} %0.4f{b} ")
+//   printfn ""
+//   [
+//     Chart.Line ([|1f..1000f|], a, Name="ssa set")
+//     Chart.Line ([|1f..1000f|], b, Name="ssa")
+//   ]
+//   |> Chart.combine
+//   |> Chart.withTitle $"{(a,b) ||> Array.fold2 (fun acc a b -> acc && acc && Numerical.fuzzyEq a b) true} {i}"
+//   |> Chart.saveHtml $"./{i}.html")
 
 // let foo = [|0f..99f|]
 //
