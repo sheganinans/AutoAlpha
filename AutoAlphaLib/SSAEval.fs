@@ -56,17 +56,17 @@ let eval (l : int) (ctx : Ctx) (prg : SSA) =
   for t, x in prg do
     match x with
     | Bank  i -> ret <- i
-    | Ref   r -> mem[t] <- ctx.Refs |> Map.find r
+    | Ref   r -> let vs = ctx.Refs |> Map.find r in for i=0 to l-1 do mem[t][i] <- vs[i]
     | Const c -> Array.vectorWrite mem[t] c // System.Buffer.BlockCopy
     | UnaryFn f ->
       match f.Fn with
       | Neg     -> TensorPrimitives.Negate  (mem[f.A], mem[t])
       | Abs     -> TensorPrimitives.Abs     (mem[f.A], mem[t])
       | NatLog  -> TensorPrimitives.Log     (mem[f.A], mem[t])
-      | SqRoot  -> for i=0 to l-1 do mem[t][i] <- sqrt (mem[f.A][i])
-      | Sq      -> for i=0 to l-1 do mem[t][i] <- mem[f.A][i] * mem[f.A][i]
       | Exp     -> TensorPrimitives.Exp     (mem[f.A], mem[t])
       | Sigmoid -> TensorPrimitives.Sigmoid (mem[f.A], mem[t])
+      | SqRoot  -> for i=0 to l-1 do mem[t][i] <- sqrt (mem[f.A][i])
+      | Sq      -> for i=0 to l-1 do mem[t][i] <- mem[f.A][i] * mem[f.A][i]
       | Recip   -> for i=0 to l-1 do mem[t][i] <- 1f / mem[f.A][i]
       | Sign    -> for i=0 to l-1 do mem[t][i] <- if mem[f.A][i] > 0f then 1f else -1f
     | BinaryFn f ->

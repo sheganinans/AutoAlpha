@@ -5,13 +5,13 @@ open Microsoft.FSharp.Reflection
 type UnaryFn =
   | Neg
   | Abs
-  | Recip
   | NatLog
-  | Sq
-  | SqRoot
   | Exp
-  | Sign
   | Sigmoid
+  | SqRoot
+  | Sq
+  | Recip
+  | Sign
   
 type BinaryFn =
   | Add

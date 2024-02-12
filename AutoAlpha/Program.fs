@@ -2,6 +2,7 @@
 open System.IO
 open AutoAlphaLib
 open AutoAlphaLib.Evolution
+open AutoAlphaLib.SSAEval
 open FSharp.Collections.ParallelSeq
 open Plotly.NET
 open Smoosh.Encoder
@@ -202,7 +203,7 @@ let EE2 = Agg {| Fn = ArgMax; N = WIN; A = SubExpr |}
 
 open AutoAlphaLib.SSASetEval
 
-[| EE; EE2 |] |> compileSet |> Array.iter (printfn "%A")
+//[| EE; EE2 |] |> compile |> Array.iter (printfn "%A")
 
 let ExtExpr = Agg {|
  Fn = ArgMin
@@ -219,4 +220,94 @@ let Expr = Binary {| Fn = Sub; A = Expr_; B = Expr_ |}
 
 //open AutoAlphaLib.SSAAst
 
-//compileSet [| Expr; Expr |] |> Array.iter (printfn "%A")
+//[| Expr; Expr |] |> compile |> Array.iter (printfn "%A")
+
+//(AddMultiply 3.2551672
+//  (Sub
+//    (Variance 2 (-2.1789749))
+//    (CosineSimilarity 49 (foo) (-3.340982)))
+//  (Max 38
+//    (Prd 11 (-0.68927914))))
+
+// let e1 = Agg {| Fn = Prd; N = 11u; A = Const -0.68927914f |}
+// let e2 = Agg {| Fn = Max; N = 38u; A = e1 |}
+// let e3 = Agg2 {| Fn = CosineSimilarity; N = 49u; A = Ref "foo"; B = Const -3.340982f |}
+// let e4 = Agg {| Fn = Variance; N = 2u; A = Const -2.1789749f |}
+// let e5 = Binary {| Fn = Sub; A = e4; B = e3 |}
+// let e6 = Math2 {| Fn = AddMultiply; F = 3.2551672f; A = e5; B = e2 |}
+
+// (AddMultiply -0.98822415 (Sq (Covariance 24 (3.2902143) (foo))) (-0.65077513))
+
+// let e1 = Agg2 {| Fn = Covariance; N = 24u; A = Const 3.2902143f; B = Ref "foo" |}
+// let e2 = Unary {| Fn = Sq; A = e1 |}
+// let e3 = Math2 {| Fn = AddMultiply; F = -0.98822415f; A = e2; B = Const -0.65077513f |}
+
+(*
+(-1.1679019)
+(0.28098541)
+*)
+
+//let e1 = Const -1.1679019f
+// let e2 = Const 0.28098541f
+
+(*
+(Mul (Sq (foo)) (1.0834846))
+*)
+
+// let e2 = Unary {| Fn = Sq; A = Ref "foo" |}
+// let e3 = Binary {| Fn = Mul; A = e2; B = Const 1.0834846f |}
+
+// (AddMultiply 1.4005387 (Exp (0.0860113)) (Variance 20 (foo)))
+
+let e1 = Agg {| Fn = Variance; N = 20u; A = Ref "foo" |}
+let e2 = Unary {| Fn = Exp; A = Const 0.0860113f |}
+let e3 = Math2 {| Fn = AddMultiply; F = 1.4005387f; A = e2; B = e1 |}
+
+let ee =
+  [|
+    Const -0.7567287683f
+    Binary {| A = Ref "foo"
+              B = Ref "foo"
+              Fn = Add |}
+    Agg {| A = Agg2 {| A = Ref "bar"
+                       B = Ref "bar"
+                       Fn = ProdOfDiff
+                       N = 48u |}
+           Fn = Sum
+           N = 2u |}|]
+
+
+
+let ctx : Ctx = {Refs = Map.empty.Add("foo", [|1f..100f|]).Add("bar", [|1f..100f|])}
+
+let x = compile ee
+x |> Array.iter (printfn "%A")
+let y = ee |> Array.map SSAEval.compile
+let a = eval 100 ctx x
+let b = y |> Array.map (SSAEval.eval 100 ctx)
+// if not ((a, b) ||> Array.fold2 (fun acc a b -> acc && (a, b) ||> Array.fold2 (fun acc a b -> acc && Numerical.fuzzyEq a b) true) true)
+// then
+let mutable i = 0
+(a, b) ||> Array.iter2 (fun a b ->
+  i <- i + 1
+  (a, b) ||> Array.iter2 (fun a b -> printf $"%0.4f{a} %0.4f{b} ")
+  printfn ""
+  [
+    Chart.Line ([|1f..1000f|], a, Name="ssa set")
+    Chart.Line ([|1f..1000f|], b, Name="ssa")
+  ]
+  |> Chart.combine
+  |> Chart.withTitle $"{(a,b) ||> Array.fold2 (fun acc a b -> acc && acc && Numerical.fuzzyEq a b) true} {i}"
+  |> Chart.saveHtml $"./{i}.html")
+
+// let foo = [|0f..99f|]
+//
+// let mutable acc : float32 [] [] = [|foo;[||]|]
+// for i in [0..2] do acc[0][i] <- float32 ((i+10)*100)
+// acc |> Array.iteri (fun i xs -> printfn $"{i}"; xs |> Array.iter (fun x -> printf $"{x} "); printfn "")
+// printfn ""
+// acc[1] <- [|4f;5f;6f|]
+// acc |> Array.iteri (fun i xs -> printfn $"{i}"; xs |> Array.iter (fun x -> printf $"{x} "); printfn "")
+// printfn ""
+// foo |> Array.iter (fun x -> printf $"{x} "); printfn ""
+//
