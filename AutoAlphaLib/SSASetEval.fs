@@ -41,8 +41,7 @@ let reorderLoads (prg : SSA) : SSA =
   let addrAndIdxs = prg |> Array.mapi (fun i (addr, _) -> {| Addr = addr; Idx = i |}) |> Array.filter (fun a -> a.Addr >= 0)
   let transposes = bankIdxs |> Array.map (fun b -> {| Bank = b.Idx; Addr = (addrAndIdxs |> Array.findBack (fun a -> b.Bank = a.Addr && b.Idx > a.Idx)).Idx |})
   for tx in transposes do
-    if tx.Bank-1 = tx.Addr then ()
-    else
+    if tx.Bank-1 = tx.Addr then () else
       let bank = prg[tx.Bank]
       for i=tx.Bank-1 downto tx.Addr+1 do prg[i+1] <- prg[i]
       prg[tx.Addr+1] <- bank
@@ -56,8 +55,7 @@ let pushOutputLoads (prg : SSA) : SSA =
       let mutable breaker = false
       let mutable j = i + 1
       while not breaker do
-        if j >= prg.Length-1 then breaker <- true
-        else
+        if j >= prg.Length-1 then breaker <- true else
           let addr2, expr2 = prg[j]
           if addr2 = bankIdx then breaker <- true
           else prg[j] <- addr2, expr2.MapBank (fun x -> if x = bankIdx then addr else x)
@@ -65,16 +63,37 @@ let pushOutputLoads (prg : SSA) : SSA =
     | _ -> ()
   prg
 
-(*
-(0, Ref "bar")
-(-4, Bank 0)
-(-3, Bank -4)
-(-1, Bank -3)
-(1, BinaryFn { A = -1
-               B = -1
-               Fn = Add })
-(-2, Bank 1)
-*)
+let pushOutputConstants (prg : SSA) : SSA =
+  let constIdxs =
+    prg |> Array.mapi (fun idx -> function
+      | _,Const _ | _,Ref _ as (addr, expr) -> Some {| Idx = idx; Addr = addr; Expr = expr |}
+      | _ -> None)
+    |> Array.choose id
+  constIdxs |> Array.iter (fun c ->
+    prg |> Array.iteri (fun i (addr, expr) ->
+      match expr with
+      | Bank _ when i > c.Idx -> prg[c.Idx] <- addr, c.Expr
+      | _ -> ()))
+  prg
+
+let filterNoLongerReferencedOutput (prg : SSA) : SSA =
+  prg
+  |> Array.mapi (fun i (addr, _ as expr) ->
+    let containsAddr =
+      prg[i+1..] |> Array.map snd |> Array.exists (function
+        | Ref _ | Const _ -> false
+        | Bank b -> b = addr
+        | UnaryFn  f -> f.A = addr
+        | BinaryFn f -> f.A = addr || f.B = addr
+        | Math2Fn  f -> f.A = addr || f.B = addr
+        | AggFn    f -> f.A = addr
+        | Agg2Fn   f -> f.A = addr || f.B = addr)
+    {|
+      Filter = addr < 0 || containsAddr //|| prg[i+1..] |> Array.map snd |> Array.contains (Bank addr) // || containsAddr
+      Expr = expr
+    |})
+  |> Array.filter _.Filter
+  |> Array.map _.Expr
 
 let inlineLoad (prg : SSA) : SSA =
   let mutable ret = []
@@ -84,6 +103,7 @@ let inlineLoad (prg : SSA) : SSA =
     | (t1, Bank _), (_, Bank _) -> let t2, _ = ret[0] in if t1 <> t2 then printfn "0"; ret <- x :: ret
     | (t1, expr), (t2, Bank i) when t1 = i ->
       printfn "1"
+      printfn $"t1: {t1}, t2: {t2}, i: {i}, expr: {expr}, ret: {ret}"
       ret <- (t2, expr) :: ret
     | (t1, Bank _), _ ->
       printfn "2"
@@ -91,10 +111,18 @@ let inlineLoad (prg : SSA) : SSA =
       then let t2, _ = ret[0] in if t1 <> t2 then printfn "3"; ret <- x :: ret
       else printfn "4"; ret <- x :: ret
     | _ -> printfn "5"; ret <- x :: ret
-  printfn "6"
-  let x, y = ret[0], prg[prg.Length-1]
-  printfn $"x: {x}, y: {y}"
+    if i = prg.Length-2 then ret <- y :: ret
   ret |> Array.ofList |> Array.rev
+
+(*
+(0, Const 0.6041147709f)
+(1, Const -0.07611741871f)
+(2, Agg2Fn { A = 0
+             B = 1
+             Fn = Distance
+             N = 24u })
+(-1, Bank 2)
+*)
 
 let compile (asts : Ast.Ast []) =
   let mutable breaker = false
@@ -108,6 +136,8 @@ let compile (asts : Ast.Ast []) =
   |> registerAlloc
   |> reorderLoads
   |> pushOutputLoads
+  //|> pushOutputConstants
+  //|> filterNoLongerReferencedOutput
   //|> inlineLoad
   
 
@@ -122,13 +152,12 @@ let eval (l : int) (ctx : Ctx) (prg : SSA) : float32 [] [] =
     match x with
     | Bank  i ->
       let src = if i < 0 then ret[(abs i) - 1] else mem[i]
-      Buffer.BlockCopy (src, 0, ret[(abs t)-1], 0, l*4)
+      assert (t < 0)
+      Buffer.BlockCopy (src, 0, dst, 0, l*4)
     | Ref   r ->
       let src = ctx.Refs |> Map.find r
       Buffer.BlockCopy (src, 0, dst, 0, l*4)
-    | Const c ->
-      let dst = if t < 0 then ret[(abs t) - 1] else mem[t]
-      Array.vectorWrite dst c // System.Buffer.BlockCopy
+    | Const c -> Array.vectorWrite dst c
     | UnaryFn f ->
       let src = if f.A < 0 then ret[(abs f.A) - 1] else mem[f.A]
       match f.Fn with

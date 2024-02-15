@@ -164,7 +164,7 @@ let train_old () =
           }))
     File.WriteAllBytes ($"./train_eval_res/{ticker}.smoosh", enc res |> Array.ofSeq))
 
-train_old ()
+//train_old ()
 
 let eval_stats () =
   let dec = mkDecoder<EvalRes [] []> ()
@@ -274,23 +274,39 @@ let e3 = Math2 {| Fn = AddMultiply; F = 1.4005387f; A = e2; B = e1 |}
 
 let ee =
   [|
-    Const -0.7567287683f
-    Binary {| A = Ref "foo"
-              B = Ref "foo"
-              Fn = Add |}
-    Agg {| A = Agg2 {| A = Ref "bar"
-                       B = Ref "bar"
-                       Fn = ProdOfDiff
-                       N = 48u |}
-           Fn = Sum
-           N = 2u |}|]
+    // Ref "bar"; Unary {| A = Ref "foo"
+    //                     Fn = Abs |}
+    // Ref "bar"; Ref "foo"
+    // // Ref "bar"
+    // // Ref "bar"
+    // // Binary {| A = Ref "bar"
+    // //           B = Ref "bar"
+    // //           Fn = Add |}
+    // // Agg {| A = Binary {| A = Const 1.941733122f
+    // //                      B = Ref "bar"
+    // //                      Fn = Add |}
+    // //        Fn = Norm
+    // //        N = 8u |}
+    // // Agg2 {| A = Const 0.7484417558f
+    // //         B = Ref "foo"
+    // //         Fn = Distance
+    // //         N = 28u |}
+    // Ref "bar"
+    // Ref "bar"
+    Agg2 {| A = Const 0.6041147709f
+            B = Const -0.07611741871f
+            Fn = Distance
+            N = 24u |}
+  |]
 
 
 
 let ctx : Ctx = {Refs = Map.empty.Add("foo", [|1f..100f|]).Add("bar", [|1f..100f|])}
 
-// let x = compile ee
-// x |> Array.iter (printfn "%A")
+let x = compile ee
+x |> Array.iter (printfn "%A")
+// let res = eval 100 ctx x
+// res |> Array.iter (Array.iter (printfn "%f "))
 // let y = ee |> Array.map SSAEval.compile
 // let a = eval 100 ctx x
 // let b = y |> Array.map (SSAEval.eval 100 ctx)
