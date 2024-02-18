@@ -239,61 +239,6 @@ let vizEvalRes () =
 
 //vizEvalRes ()
 
-type MicroEvalRes =  
-  {
-    AstIdx : uint32
-    Corrs: Map<uint16,float32>
-  }
-
-
-let nextGen () : unit =
-  let data = readData ()
-  let dec = mkDecoder<EvalResAvgs []> ()
-  let res = File.ReadAllBytes "./train_eval_res.smoosh" |> dec |> Array.filter (fun x -> x.Avg > 0.25f)
-  let pop = NextGen.nextGen (res |> Array.map (_.Key >> fst)) |> Array.ofSeq
-  let enc = mkEncoder<MicroEvalRes []> ()
-  printfn $"{pop.Length}"
-  let prog = pop |> Array.map compile
-  data |> PSeq.iter (fun kv ->
-    let ticker = kv.Key
-    let data = kv.Value
-    if not (Directory.Exists $"./charts/{ticker}") then Directory.CreateDirectory $"./charts/{ticker}" |> ignore
-    let SPLIT = 0.8
-    let TAKE = int (SPLIT * float data.Count)
-    let trainDates = data |> Map.keys |> Seq.sort |> Seq.take TAKE |> Seq.toArray
-    //let testDates  = data |> Map.keys |> Seq.sort |> Seq.skip TAKE |> Seq.toArray
-    let trainData = trainDates |> Array.map (fun d -> d, data[d])
-    //let testData = testDates |> Array.map (fun d -> d, data[d])
-    let retHorizons = NextGen._horizons
-    let trainRets =
-      trainData |> Array.map (fun (d, data) ->
-        let prices = data["AvgPrices"]
-        d,
-        (retHorizons |> Array.map (fun h ->
-          h, prices |> Array.windowed h |> Array.map (fun r -> (r[h-1] - r[0]) / r[0])))
-        |> Map.ofArray) |> Map.ofArray
-    printfn $"eval: {ticker}"
-    let root = $"./train_eval_res_gen2/{ticker}"
-    if not (Directory.Exists root) then Directory.CreateDirectory root |> ignore
-    trainData |> Array.iter (fun d ->
-      let date, data = d
-      let filePath = $"{root}/%04i{date.Year}-%02i{date.Month}-%02i{date.Day}.smoosh"
-      if not (File.Exists filePath) then
-        let len = data |> Seq.head |> _.Value.Length
-        let res =
-          prog |> Array.mapi (fun i p ->
-            let res = eval len {Refs = data} p
-            {
-              AstIdx = uint32 i
-              Corrs = retHorizons |> Array.map (fun h ->
-                let hs = trainRets[date].[h]
-                uint16 h, toCorr (res |> Array.take hs.Length) hs) |> Map.ofArray
-            })
-        File.WriteAllBytes (filePath, enc res |> Array.ofSeq)
-        printfn $"{filePath} written."))
-  
-//nextGen ()
-
 let nextGen2 () =
   let data = readData ()
   let dec = mkDecoder<EvalResAvgs []> ()
@@ -352,31 +297,3 @@ let nextGen2 () =
         |> Chart.saveHtml fileName))
 
 nextGen2 ()
-
-let evalNextGen () =
-  let res =
-    File.ReadAllBytes "./train_eval_res.smoosh"
-    |> mkDecoder<EvalResAvgs []> ()
-    |> Array.filter (fun x -> x.Avg > 0.25f)
-  printfn "pop"
-  let pop = NextGen.nextGen (res |> Array.map (_.Key >> fst)) |> Array.ofSeq
-  let dec = mkDecoder<MicroEvalRes []> ()
-  let res =
-    Directory.GetDirectories "./train_eval_res_gen2" |> Array.map (fun dir ->
-      printfn $"{dir}"
-      Directory.GetFiles dir |> PSeq.map (fun file ->
-        printfn $"{file}"
-        File.ReadAllBytes file) |> Array.ofSeq) 
-  ()
-  // [|0..pop.Length-1|] |> PSeq.iter (fun idx ->
-  //   printfn $"{pop[idx]}"
-  //   let res = res |> Array.collect (fun r -> r |> Array.map (fun r -> r[idx])) |> Array.map _.Corrs
-  //   for h in NextGen._horizons do
-  //     let xs = res |> Array.map (fun m -> m[uint16 h])
-  //     let avg = Array.average xs
-  //     if avg > 0.24f then
-  //       Chart.Histogram xs
-  //       |> Chart.withTitle $"{pop[int idx]}"
-  //       |> Chart.saveHtml $"./2nd_charts/{avg}-{h}-{pop[int idx]}.html")
-
-//evalNextGen ()
