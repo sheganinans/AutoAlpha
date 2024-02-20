@@ -1,5 +1,4 @@
 ﻿open System
-open System.Collections.Concurrent
 open System.IO
 open AutoAlphaLib
 open AutoAlphaLib.Evolution
@@ -239,13 +238,18 @@ let vizEvalRes () =
 
 //vizEvalRes ()
 
-let nextGen2 () =
+type Elite =
+  {
+    Ast     : Ast.Ast
+    Horizon : int
+    Avg     : float32
+  }
+
+let nextGen2 (prevPop : Ast.Ast Set) =
   let data = readData ()
-  let dec = mkDecoder<EvalResAvgs []> ()
-  let res = File.ReadAllBytes "/home/jinn/src/AutoAlpha/AutoAlpha/train_eval_res.smoosh" |> dec |> Array.filter (fun x -> x.Avg > 0.25f)
-  let pop = NextGen.nextGen (res |> Array.map (_.Key >> fst)) |> Array.ofSeq
+  let prevPop = prevPop |> Set.toArray
+  let pop = prevPop |> NextGen.nextGen |> Set.ofSeq |> Set.toArray
   printfn $"{pop.Length}"
-  let progs = pop
   let returnsByHorizon =
     data |> PSeq.map (fun kv ->
       let ticker = kv.Key
@@ -263,24 +267,34 @@ let nextGen2 () =
           |> Map.ofArray) |> Map.ofArray
       ))
       |> Seq.toArray
+  let data =
+    data |> Seq.map (fun kv ->
+      let ticker = kv.Key
+      let data = kv.Value
+      let SPLIT = 0.8
+      let TAKE = int (SPLIT * float data.Count)
+      let trainDates = data |> Map.keys |> Seq.sort |> Seq.take TAKE |> Seq.toArray
+      let trainRets = returnsByHorizon |> Array.find (fun (t, _) -> t = ticker) |> snd
+      let trainData = trainDates |> Array.map (fun d -> d, data[d]) |> Map.ofArray
+      {| Ticker = ticker; Rets = trainRets; Refs = trainData |})
   printfn $"returnsByHorizon: {returnsByHorizon.Length}"
-  progs |> PSeq.iter (fun prog ->
-    printfn $"{prog}"
+  let start = DateTime.Now
+  let mutable acc = Set.empty
+  pop |> Seq.iteri (fun i prog ->
+    if i <> 0 then
+      let perc = 100. * (float i / float pop.Length)
+      let timeLeftEstimate = (DateTime.Now - start) * ((100. - perc) / perc)
+      do printfn $"{timeLeftEstimate}: {prog}"
     let ssa = compile prog
     let res =
-      data |> Seq.collect (fun kv ->
-        let ticker = kv.Key
-        let data = kv.Value
-        let SPLIT = 0.8
-        let TAKE = int (SPLIT * float data.Count)
-        let trainDates = data |> Map.keys |> Seq.sort |> Seq.take TAKE |> Seq.toArray
-        let refsByDay = kv.Value
-        let trainRets = returnsByHorizon |> Array.find (fun (t, _) -> t = ticker) |> snd
-        trainDates |> Seq.map (fun date ->
-          let refs = refsByDay[date]
+      data |> PSeq.collect (fun kv ->
+        let trainRets = kv.Rets
+        let refsByDay = kv.Refs
+        refsByDay |> Seq.map (fun kv ->
+          let refs = kv.Value
           let len = refs |> Seq.head |> _.Value.Length
           let res = eval len {Refs = refs} ssa
-          let trainRets = trainRets[date]
+          let trainRets = trainRets[kv.Key]
           {|
             Corrs = NextGen._horizons |> Array.map (fun h ->
               let hs = trainRets[h]
@@ -289,11 +303,128 @@ let nextGen2 () =
     NextGen._horizons |> Array.iter (fun h ->
       let res = res |> Array.map (_.Corrs[h])
       let avg = res |> Array.average
-      if avg > 0.25f then
+      if avg > 0.25f && avg <= 1f then
+        acc <- acc.Add prog
         let fileName = $"./2nd_charts/{avg}-{h}-{prog}.html"
         printfn $"writing {fileName}!"
         Chart.Histogram res
         |> Chart.withTitle $"{prog}"
         |> Chart.saveHtml fileName))
+  let eliteEnc = mkEncoder<Ast.Ast Set> ()
+  File.WriteAllBytes ("./2nd_elite.smoosh", eliteEnc acc |> Array.ofSeq)  
 
-nextGen2 ()
+
+// let dec = mkDecoder<EvalResAvgs []> ()
+// let res = File.ReadAllBytes "/home/jinn/src/AutoAlpha/AutoAlpha/train_eval_res.smoosh" |> dec |> Array.filter (fun x -> x.Avg > 0.25f)
+// let uniqPop = res |> Array.map (_.Key >> fst) |> Set.ofSeq |> Set.toArray
+// nextGen2 ()
+
+let countGen2 () =
+  let files =
+    Directory.EnumerateFiles "./2nd_charts"
+    |> Seq.filter (fun f -> f.EndsWith ".html")
+    |> Seq.map (fun f ->
+      let splitPath = f.Split '/'
+      let name = splitPath[splitPath.Length - 1]
+      let splitName = name.Split '-'
+      let avg = single splitName[0]
+      let horizon = int splitName[1]
+      {| Avg = avg; Horizon = horizon |})
+    |> Seq.groupBy _.Horizon
+    |> Seq.map (fun (k, v) -> k, v |> Seq.toArray |> Array.sortByDescending _.Avg)
+  [
+    for h, v in files |> Seq.sortByDescending fst do
+      Chart.Line ([1..v.Length], v |> Array.map _.Avg, Name= $"%02i{h}")
+  ]
+  |> Chart.combine
+  |> Chart.saveHtml "curves.html"
+
+
+//countGen2 ()
+
+let printUpperTriangular (ns : float32 [] []) =
+  for i, ex in ns |> Array.zip [|0..ns.Length-1|] do
+    for _ in 0..i do printf "     "
+    for n in ex do printf $"%0.2f{n} "
+    printfn ""
+    
+let filterCandidate (upperTri : float32 [] []) (n : int) =
+  [|
+    let l = upperTri.Length
+    for i, ex in upperTri |> Array.zip [|0..l-1|] do
+      if i <> n then ex |> Array.mapi (fun j x -> if j + i = n then None else Some x) |> Array.choose id
+  |]
+
+let projCandidate (upperTri : float32 [] []) (n : int) =
+  [|
+    let l = upperTri.Length
+    for i, ex in upperTri |> Array.zip [|0..l-1|] do
+      if i = n then ex else ex |> Array.mapi (fun j x -> if j + i = n then Some x else None) |> Array.choose id
+  |] |> Array.collect id
+
+let remHighestCorr (upperTri : float32 [] []) : float32 [] [] =
+  let mutable upperTri = upperTri
+  let mutable breaker = false
+  while not breaker do
+    let i, _ =
+      [|0..upperTri.Length-1|]
+      |> Array.map (fun i -> i, projCandidate upperTri i |> Array.average)
+      |> Array.sortByDescending snd
+      |> Array.head
+    upperTri <- filterCandidate upperTri i
+    let avgCorr =
+      [|0..upperTri.Length-1|]
+      |> Array.map (fun i -> projCandidate upperTri i |> Array.average)
+      |> Array.average    
+    if avgCorr < 0.85f then breaker <- true
+  upperTri
+  
+let prune (pop : Ast.Ast []) =
+  let data = readData ()
+  printfn $"{pop.Length}"
+  let data =
+    data |> Seq.map (fun kv ->
+      let ticker = kv.Key
+      let data = kv.Value
+      let SPLIT = 0.8
+      let TAKE = int (SPLIT * float data.Count)
+      let trainDates = data |> Map.keys |> Seq.sort |> Seq.skip TAKE |> Seq.toArray
+      let trainData = trainDates |> Array.map (fun d -> d, data[d]) |> Map.ofArray
+      {| Ticker = ticker; Refs = trainData |})
+  let ssas = pop |> Array.map compile
+  let avgs =
+    let start = DateTime.Now
+    ssas |> Array.zip [|1..ssas.Length|] |> Array.map (fun (i, a) ->
+      if i-1 = 0 then printfn $"%04i{i}: %0.3f{(float (i-1)/ float ssas.Length)*100.}%%"
+      else
+        let perc = 100. * (float (i-1) / float pop.Length)
+        let timeLeftEstimate = (DateTime.Now - start) * ((100. - perc) / perc)
+        printfn $"%04i{i}: %0.3f{(float (i-1)/ float ssas.Length)*100.}%%, est time left: {timeLeftEstimate/2.}"
+      let m = 
+        data |> Seq.collect (fun data ->
+          [|
+            for kv in data.Refs do
+              let len = kv.Value |> Seq.head |> _.Value.Length
+              (data.Ticker, kv.Key), eval len {Refs = kv.Value} a
+          |])
+        |> Map.ofSeq
+      ssas |> Array.skip i |> Array.mapi (fun j b ->
+        data |> PSeq.collect (fun data ->
+          data.Refs |> Seq.map (fun kv ->
+            let refs = kv.Value
+            let len = refs |> Seq.head |> _.Value.Length
+            let resA = m[data.Ticker, kv.Key]
+            let resB = eval len {Refs = refs} b
+            toCorr resA resB)) |> PSeq.average))
+  File.WriteAllBytes ("./upperTri.smoosh", mkEncoder<float32 [] []> () avgs |> Array.ofSeq)
+
+type EliteOld =
+  {
+    Ast     : Ast.Ast
+    Avg     : float32
+  }
+
+let eliteDec = mkDecoder<EliteOld []> ()
+let elite = File.ReadAllBytes "./2nd_elite.smoosh" |> eliteDec |> Array.map _.Ast |> Set.ofArray |> Set.toArray
+
+prune elite
