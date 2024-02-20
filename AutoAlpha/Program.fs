@@ -352,15 +352,40 @@ let filterCandidate (upperTri : float32 [] []) (n : int) =
   [|
     let l = upperTri.Length
     for i, ex in upperTri |> Array.zip [|0..l-1|] do
-      if i <> n then ex |> Array.mapi (fun j x -> if j + i = n then None else Some x) |> Array.choose id
+      if i <> n then ex |> Array.mapi (fun j x -> if i + (j+1) = n then None else Some x) |> Array.choose id
   |]
 
 let projCandidate (upperTri : float32 [] []) (n : int) =
   [|
     let l = upperTri.Length
     for i, ex in upperTri |> Array.zip [|0..l-1|] do
-      if i = n then ex else ex |> Array.mapi (fun j x -> if j + i = n then Some x else None) |> Array.choose id
+      if i = n then ex else ex |> Array.mapi (fun j x -> if i + (j+1) = n then Some x else None) |> Array.choose id
   |] |> Array.collect id
+
+let example = [|
+  [|  1f;2f;3f;4f|]
+  [|     5f;6f;7f|]
+  [|        8f;9f|]
+  [|           10f|]
+  [|              |]
+|]
+
+let upperTriToFull (upperTri : float32 [] []) : float32 [] [] =
+  [|
+    for i in [|0..upperTri.Length-1|] do
+      [|
+        for j in [|0..upperTri.Length-1|] do
+          if i = j then 1f else if i < j then upperTri[i][j - i - 1] else upperTri[j][i - j - 1]
+      |]      
+  |]
+
+[|0..example.Length-1|] |> Array.iter (fun i ->
+  let p = projCandidate example i
+  p |> Array.iter (printf "%0.3f ")
+  printfn "")
+printfn ""
+example |> upperTriToFull |> Array.iter (fun row -> row |> Array.iter (printf "%0.3f "); printfn "")
+
 
 let remHighestCorr (upperTri : float32 [] []) : float32 [] [] =
   let mutable upperTri = upperTri
@@ -371,6 +396,7 @@ let remHighestCorr (upperTri : float32 [] []) : float32 [] [] =
       |> Array.map (fun i -> i, projCandidate upperTri i |> Array.average)
       |> Array.sortByDescending snd
       |> Array.head
+    printUpperTriangular upperTri
     upperTri <- filterCandidate upperTri i
     let avgCorr =
       [|0..upperTri.Length-1|]
@@ -379,7 +405,7 @@ let remHighestCorr (upperTri : float32 [] []) : float32 [] [] =
     if avgCorr < 0.85f then breaker <- true
   upperTri
   
-let prune (pop : Ast.Ast []) =
+let genUpperTri (pop : Ast.Ast []) =
   let data = readData ()
   printfn $"{pop.Length}"
   let data =
@@ -390,41 +416,93 @@ let prune (pop : Ast.Ast []) =
       let TAKE = int (SPLIT * float data.Count)
       let trainDates = data |> Map.keys |> Seq.sort |> Seq.skip TAKE |> Seq.toArray
       let trainData = trainDates |> Array.map (fun d -> d, data[d]) |> Map.ofArray
-      {| Ticker = ticker; Refs = trainData |})
+      {| Ticker = ticker; Refs = trainData |}) |> Array.ofSeq
   let ssas = pop |> Array.map compile
   let avgs =
     let start = DateTime.Now
-    ssas |> Array.zip [|1..ssas.Length|] |> Array.map (fun (i, a) ->
-      if i-1 = 0 then printfn $"%04i{i}: %0.3f{(float (i-1)/ float ssas.Length)*100.}%%"
-      else
-        let perc = 100. * (float (i-1) / float pop.Length)
-        let timeLeftEstimate = (DateTime.Now - start) * ((100. - perc) / perc)
-        printfn $"%04i{i}: %0.3f{(float (i-1)/ float ssas.Length)*100.}%%, est time left: {timeLeftEstimate/2.}"
-      let m = 
-        data |> Seq.collect (fun data ->
-          [|
+    let m =
+      ssas |> Array.zip [|0..ssas.Length-1|] |> Array.map (fun (i, a) ->
+        if i = 0 then printfn $"%04i{i}: %0.3f{(float i/ float ssas.Length)*100.}%%"
+        else
+          let perc = 100. * (float i / float pop.Length)
+          let timeLeftEstimate = (DateTime.Now - start) * ((100. - perc) / perc)
+          printfn $"%04i{i}: %0.3f{(float i/ float ssas.Length)*100.}%%, est time left: {timeLeftEstimate/2.}"
+        i, data |> PSeq.map (fun data ->
+          data.Ticker, [|
             for kv in data.Refs do
               let len = kv.Value |> Seq.head |> _.Value.Length
-              (data.Ticker, kv.Key), eval len {Refs = kv.Value} a
-          |])
-        |> Map.ofSeq
-      ssas |> Array.skip i |> Array.mapi (fun j b ->
-        data |> PSeq.collect (fun data ->
-          data.Refs |> Seq.map (fun kv ->
-            let refs = kv.Value
-            let len = refs |> Seq.head |> _.Value.Length
-            let resA = m[data.Ticker, kv.Key]
-            let resB = eval len {Refs = refs} b
-            toCorr resA resB)) |> PSeq.average))
+              kv.Key, eval len {Refs = kv.Value} a
+          |] |> Map.ofArray) |> Map.ofSeq) |> Map.ofSeq
+    let data = data |> Array.map (fun d -> {| Ticker = d.Ticker; Dates = d.Refs.Keys |> Array.ofSeq |})
+    let start = DateTime.Now
+    [|0..ssas.Length-1|] |> Array.map (fun i ->
+      if i = 0 then printfn $"%04i{i}: %0.3f{(float i/ float ssas.Length)*100.}%%"
+      else
+        let perc = 100. * (float i / float pop.Length)
+        let timeLeftEstimate = (DateTime.Now - start) * ((100. - perc) / perc)
+        printfn $"%04i{i}: %0.3f{(float (i-1)/ float ssas.Length)*100.}%%, est time left: {timeLeftEstimate/2.}"
+      let mA = m[i]
+      [|i+1..ssas.Length-1|] |> Array.map (fun j ->
+        let mB = m[j]
+        data |> PSeq.map (fun data ->
+          let mA, mB = mA[data.Ticker], mB[data.Ticker]
+          data.Dates |> Array.map (fun d -> toCorr mA[d] mB[d]) |> Array.average)
+        |> PSeq.average))
   File.WriteAllBytes ("./upperTri.smoosh", mkEncoder<float32 [] []> () avgs |> Array.ofSeq)
 
 type EliteOld =
   {
-    Ast     : Ast.Ast
-    Avg     : float32
+    Ast : Ast.Ast
+    Avg : float32
   }
 
 let eliteDec = mkDecoder<EliteOld []> ()
-let elite = File.ReadAllBytes "./2nd_elite.smoosh" |> eliteDec |> Array.map _.Ast |> Set.ofArray |> Set.toArray
+let elite = File.ReadAllBytes "/home/jinn/src/AutoAlpha/AutoAlpha/2nd_elite.smoosh" |> eliteDec |> Array.map _.Ast |> Set.ofArray |> Set.toArray
 
-prune elite
+//genUpperTri elite
+
+let analyzeUpperTri () =
+  let mutable elite = elite
+  printfn $"{elite.Length}"
+  let mutable upperTri = File.ReadAllBytes "/home/jinn/src/AutoAlpha/AutoAlpha/upperTri.smoosh" |> mkDecoder<float32 [] []> ()
+  let full = upperTriToFull upperTri
+  let names = elite |> Array.map (fun e -> $"{e}")
+  Chart.Heatmap (full, rowNames=names, colNames=names)
+  |> Chart.withSize (1500, 1500)
+  |> Chart.saveHtml "./full.html"
+  printfn $"{upperTri.Length}"
+  let mutable breaker = false
+  while not breaker do
+    let res =
+      [|0..upperTri.Length-1|]
+      |> PSeq.map (fun i ->
+        let res = projCandidate upperTri i |> Array.map (fun n -> if Single.IsNaN n || Single.IsInfinity n then 1f else n)
+        i,
+        if res.Length = 0 then 1f
+        else
+          res
+          |> Array.sortDescending
+          |> Array.truncate (elite.Length / 10)
+          |> Array.average)
+      |> PSeq.sortBy snd
+      |> Array.ofSeq
+      |> Array.rev
+      |> Array.truncate 5
+    res |> Array.iter (fun (i, avg) ->
+      printfn $"%03i{i}: %0.3f{avg}"
+      printfn $"{elite[i]}")
+    let i, avg = res |> Array.head
+    printfn $"removing {i}, {elite[i]}"
+    printfn ""
+    if avg < 0.85f then breaker <- true
+    upperTri <- filterCandidate upperTri i
+    elite <- elite |> Array.mapi (fun j x -> if i = j then None else Some x) |> Array.choose id
+  elite |> Array.iter (fun x -> printfn $"{x}")
+  printfn $"{elite.Length}"
+  let names = elite |> Array.map (fun e -> $"{e}")
+  Chart.Heatmap (upperTriToFull upperTri, rowNames=names, colNames=names)
+  |> Chart.withSize (1500, 1500)
+  |> Chart.saveHtml "./pruned.html"
+
+  
+analyzeUpperTri ()
