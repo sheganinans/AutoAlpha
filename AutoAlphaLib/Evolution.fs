@@ -4,61 +4,9 @@ open System
 
 open System.IO
 open AutoAlphaLib.Ast
-open AutoAlphaLib.SSAEval
 open FSharp.Collections.ParallelSeq
 open K4os.Compression.LZ4.Streams
 open ParquetSharp
-open Plotly.NET
-
-type Field =
-  | Counts
-  | Volumes
-  | AvgPrices
-  | BidSizeSums
-  | BidSizeAvgs
-  | BidAvgs
-  | BifPriceDiff
-  | AskSizeSums
-  | AskSizeAvgs
-  | AskAvgs
-  | AskPriceDiff
-  | SpreadAvgs
-
-type Accessor =
-  {
-    Ticker : string
-    Date   : DateTime
-    Field  : Field
-  }
-
-type Var = Var of string
-
-type RealizedRefs =
-  {
-    Ctx          : Map<Var, float32 []>
-    ToUnderlying : Map<Var, Accessor>
-  }
-
-type Id = Guid
-
-type Individual =
-  {
-    Id      : Id
-    Refs    : RealizedRefs
-    Ast     : Ast.Ast
-    SSA     : SSAAst.SSA
-  }
-
-type Generation =
-  {
-    Gen : Individual []
-  }
-
-type Stats =
-  {
-    Child   : Id
-    Novelty : float
-  }
 
 let filterNegNeg (ast : Ast.Ast) : bool =
   match ast with

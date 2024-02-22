@@ -471,8 +471,10 @@ let elite =
 //genUpperTri elite
 
 let analyzeUpperTri () =
+  let mutable minsAcc = []
+  let mutable maxsAcc = []
+  let mutable avgsAcc = []
   let mutable elite = elite
-  let mutable idxs = [|0..elite.Length-1|]
   printfn $"{elite.Length}"
   let mutable upperTri = File.ReadAllBytes "/home/jinn/src/AutoAlpha/AutoAlpha/upperTri.smoosh" |> mkDecoder<float32 [] []> ()
   let names = elite |> Array.map (fun e -> $"{e}")
@@ -500,6 +502,9 @@ let analyzeUpperTri () =
       |> Array.ofSeq
       |> Array.rev
     let avgs = res |> Array.map snd
+    minsAcc <- (avgs |> Array.min) :: minsAcc
+    maxsAcc <- (avgs |> Array.max) :: maxsAcc
+    avgsAcc <- (avgs |> Array.average) :: avgsAcc
     printfn $"{elite.Length}: {avgs |> Array.average}, {avgs |> Array.min}, {avgs |> Array.max}"
     let res = res |> Array.truncate 5
     res |> Array.iter (fun (i, avg) ->
@@ -508,16 +513,29 @@ let analyzeUpperTri () =
     let i, avg = res |> Array.head
     printfn $"removing {i}, {elite[i]}"
     printfn ""
-    if avg < 0.7f then breaker <- true
-    upperTri <- filterCandidate upperTri i
-    elite <- elite |> Array.mapi (fun j x -> if i = j then None else Some x) |> Array.choose id
-    idxs <- idxs |> Array.mapi (fun j x -> if i = j then None else Some x) |> Array.choose id
+    if avg > 0.7f then
+      upperTri <- filterCandidate upperTri i
+      elite <- elite |> Array.mapi (fun j x -> if i = j then None else Some x) |> Array.choose id
+    else breaker <- true
+    if elite.Length % 10 = 0 then
+      Chart.Heatmap (upperTriToFull upperTri)
+      |> Chart.withSize (1500, 1500)
+      |> Chart.saveHtml $"./%03i{elite.Length}-pruned.html"
   elite |> Array.iter (fun x -> printfn $"{x}")
   printfn $"{elite.Length}"
   let names = elite |> Array.map (fun e -> $"%0.3f{m[e]}-{e}")
+  Chart.Heatmap (upperTriToFull upperTri)
+  |> Chart.withSize (1500, 1500)
+  |> Chart.saveHtml $"./%03i{elite.Length}-pruned.html"
   Chart.Heatmap (upperTriToFull upperTri, rowNames=names, colNames=names)
   |> Chart.withSize (1500, 1500)
   |> Chart.saveHtml "./pruned.html"
+  [ Chart.Line ([1..minsAcc.Length], minsAcc |> List.rev, Name="min")
+    Chart.Line ([1..maxsAcc.Length], maxsAcc |> List.rev, Name="max")
+    Chart.Line ([1..avgsAcc.Length], avgsAcc |> List.rev, Name="avg")
+  ]
+  |> Chart.combine
+  |> Chart.saveHtml "curves.html"
   
 analyzeUpperTri ()
 
