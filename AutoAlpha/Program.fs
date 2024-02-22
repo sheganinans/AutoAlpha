@@ -244,6 +244,19 @@ type Elite =
     Horizon : int
     Avg     : float32
   }
+  
+let modeWithTolerance (tolerance: float) (arr: float32 []) =
+  let bucketKey value = Math.Round (value / tolerance)
+  let buckets = System.Collections.Generic.Dictionary<_, int>()
+  arr |> Array.iter (fun value ->
+    let key = bucketKey (float value)
+    if key <> 0. then
+      if buckets.ContainsKey key
+      then buckets[key] <- buckets[key] + 1
+      else buckets.Add (key, 1))
+  let maxCount = buckets.Values |> Seq.max
+  let modes = buckets |> Seq.filter (fun kv -> kv.Value = maxCount) |> Seq.map (fun kv -> kv.Key * tolerance)
+  Seq.toArray modes |> Array.average |> float32
 
 let nextGen2 (prevPop : Ast.Ast Set) =
   let data = readData ()
@@ -279,7 +292,7 @@ let nextGen2 (prevPop : Ast.Ast Set) =
       {| Ticker = ticker; Rets = trainRets; Refs = trainData |})
   printfn $"returnsByHorizon: {returnsByHorizon.Length}"
   let start = DateTime.Now
-  let mutable acc = Set.empty
+  let mutable acc = []
   pop |> Seq.iteri (fun i prog ->
     if i <> 0 then
       let perc = 100. * (float i / float pop.Length)
@@ -302,22 +315,22 @@ let nextGen2 (prevPop : Ast.Ast Set) =
           |})) |> Array.ofSeq
     NextGen._horizons |> Array.iter (fun h ->
       let res = res |> Array.map (_.Corrs[h])
-      let avg = res |> Array.average
+      let avg = res |> modeWithTolerance 0.1
       if avg > 0.25f && avg <= 1f then
-        acc <- acc.Add prog
+        acc <- { Ast = prog; Horizon = h; Avg = avg } :: acc
         let fileName = $"./2nd_charts/{avg}-{h}-{prog}.html"
         printfn $"writing {fileName}!"
         Chart.Histogram res
         |> Chart.withTitle $"{prog}"
         |> Chart.saveHtml fileName))
-  let eliteEnc = mkEncoder<Ast.Ast Set> ()
-  File.WriteAllBytes ("./2nd_elite.smoosh", eliteEnc acc |> Array.ofSeq)  
+  let eliteEnc = mkEncoder<Elite []> ()
+  File.WriteAllBytes ("./2nd_elite.smoosh", acc |> Array.ofList |> eliteEnc |> Array.ofSeq)  
 
 
-// let dec = mkDecoder<EvalResAvgs []> ()
-// let res = File.ReadAllBytes "/home/jinn/src/AutoAlpha/AutoAlpha/train_eval_res.smoosh" |> dec |> Array.filter (fun x -> x.Avg > 0.25f)
-// let uniqPop = res |> Array.map (_.Key >> fst) |> Set.ofSeq |> Set.toArray
-// nextGen2 ()
+let dec = mkDecoder<EvalResAvgs []> ()
+let res = File.ReadAllBytes "/home/jinn/src/AutoAlpha/AutoAlpha/train_eval_res.smoosh" |> dec |> Array.filter (fun x -> x.Avg > 0.25f)
+let uniqPop = res |> Array.map (_.Key >> fst) |> Set.ofArray
+nextGen2 uniqPop
 
 let countGen2 () =
   let files =
@@ -450,13 +463,7 @@ let genUpperTri (pop : Ast.Ast []) =
         |> PSeq.average))
   File.WriteAllBytes ("./upperTri.smoosh", mkEncoder<float32 [] []> () avgs |> Array.ofSeq)
 
-type EliteOld =
-  {
-    Ast : Ast.Ast
-    Avg : float32
-  }
-
-let eliteDec = mkDecoder<EliteOld []> ()
+let eliteDec = mkDecoder<Elite []> ()
 let fullInfo = File.ReadAllBytes "/home/jinn/src/AutoAlpha/AutoAlpha/2nd_elite.smoosh" |> eliteDec
 let fullInfoWAvgs =
   fullInfo
