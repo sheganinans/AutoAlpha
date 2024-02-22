@@ -8,6 +8,19 @@ open Plotly.NET
 open Smoosh.Encoder
 open Smoosh.Decoder
 
+let modeWithTolerance (tolerance: float) (arr: float32 []) =
+  let bucketKey value = Math.Round (value / tolerance)
+  let buckets = System.Collections.Generic.Dictionary<_, int>()
+  arr |> Array.iter (fun value ->
+    let key = bucketKey (float value)
+    if key <> 0. then
+      if buckets.ContainsKey key
+      then buckets[key] <- buckets[key] + 1
+      else buckets.Add (key, 1))
+  let maxCount = buckets.Values |> Seq.max
+  let modes = buckets |> Seq.filter (fun kv -> kv.Value = maxCount) |> Seq.map (fun kv -> kv.Key * tolerance)
+  Seq.toArray modes |> Array.average |> float32
+
 let readData () =
   let dec = mkDecoder<TickerData> ()
   File.ReadAllBytes "/home/jinn/src/AutoAlpha/AutoAlpha/data.smoosh" |> dec
@@ -164,10 +177,10 @@ let train_old () =
           }))
     File.WriteAllBytes ($"./train_eval_res/{ticker}.smoosh", enc res |> Array.ofSeq))
 
-//train_old ()
+train_old ()
 
 type EvalResAvgs =
-  { Key : Ast.Ast * int; Value: float32 []; Avg : float32 }
+  { Key : Ast.Ast * int; Value: float32 []; Mode : float32 }
 
 let eval_stats () =
   let dec = mkDecoder<EvalRes [] []> ()
@@ -185,58 +198,15 @@ let eval_stats () =
     |> PSeq.groupBy fst
     |> PSeq.map (fun (k, vs) ->
       let vs = vs |> Seq.map snd |> Array.ofSeq |> Array.collect id
-      if vs.Length < 100 then None else Some { Key = k; Value = vs; Avg = vs |> Array.average })
+      if vs.Length < 100 then None else Some { Key = k; Value = vs; Mode = vs |> modeWithTolerance 0.001 })
     |> PSeq.choose id
-    |> PSeq.filter (fun x -> abs x.Avg > 0.1f)
+    |> PSeq.filter (fun x -> abs x.Mode > 0.1f)
     |> Array.ofSeq
-  
-  // res
-  // |> PSeq.groupBy (_.Key >> snd)
-  // |> PSeq.map (fun (k, v) -> k, v |> Seq.map (_.Avg >> abs) |> Seq.average)
-  // |> Seq.sortByDescending snd
-  // |> Seq.iter (fun (k, v) -> printfn $"{k}: {v}")
   
   let encAst = mkEncoder<EvalResAvgs []> ()
   File.WriteAllBytes ("./train_eval_res.smoosh", encAst res |> Array.ofSeq)
   
-  // res
-  // |> PSeq.iter (fun x ->
-  //   let ast, i = x.Key
-  //   Chart.Histogram x.Value
-  //   |> Chart.withTitle $"{i}s"
-  //   |> Chart.saveHtml $"./train_charts/%0.5f{x.Avg}-{i}-{ast}.html")
-
-//eval_stats ()
-
-let vizEvalRes () =
-  let dec = mkDecoder<EvalResAvgs []> ()
-  let res = File.ReadAllBytes "./train_eval_res.smoosh" |> dec |> Array.sortByDescending _.Avg
-  let data = readData()["AAPL"] |> Map.toArray |> Array.sortByDescending fst
-  let TAKE = float data.Length * 0.8 |> int
-  let train = data |> Array.take TAKE
-  for day, ctx in train do
-    if not (Directory.Exists $"./aapl_charts_gen1/%04i{day.Year}-%02i{day.Month}-%02i{day.Day}")
-    then Directory.CreateDirectory $"./aapl_charts_gen1/%04i{day.Year}-%02i{day.Month}-%02i{day.Day}" |> ignore
-    let eval = eval ctx["AvgPrices"].Length {Refs = ctx}
-    let trainRets =
-      data |> Array.map (fun (d, data) ->
-        let prices = data["AvgPrices"]
-        d,
-        (NextGen._horizons |> Array.map (fun h ->
-          h, prices |> Array.windowed h |> Array.map (fun r -> (r[h-1] - r[0]) / r[0])))
-        |> Map.ofArray) |> Map.ofArray
-    for res in res do
-      let price = ctx["AvgPrices"]
-      let retAtHorizon = trainRets[day].[snd res.Key]
-      let eval_res = eval (res |> (_.Key >> fst >> compile))        
-      [ Chart.Line ([|1..price.Length|], price, Name="price")
-        Chart.Line ([|1..retAtHorizon.Length|], retAtHorizon, Name= $"ret {snd res.Key}")
-        Chart.Line ([|1..eval_res.Length|], eval_res, Name= $"%0.4f{res.Avg} {snd res.Key} {fst res.Key}")
-      ]
-      |> Chart.SingleStack (Pattern = StyleParam.LayoutGridPattern.Coupled)
-      |> Chart.saveHtml $"./aapl_charts_gen1/%04i{day.Year}-%02i{day.Month}-%02i{day.Day}/%0.4f{res.Avg}-{snd res.Key}-{fst res.Key}.html"
-
-//vizEvalRes ()
+eval_stats ()
 
 type Elite =
   {
@@ -244,19 +214,6 @@ type Elite =
     Horizon : int
     Mode     : float32
   }
-  
-let modeWithTolerance (tolerance: float) (arr: float32 []) =
-  let bucketKey value = Math.Round (value / tolerance)
-  let buckets = System.Collections.Generic.Dictionary<_, int>()
-  arr |> Array.iter (fun value ->
-    let key = bucketKey (float value)
-    if key <> 0. then
-      if buckets.ContainsKey key
-      then buckets[key] <- buckets[key] + 1
-      else buckets.Add (key, 1))
-  let maxCount = buckets.Values |> Seq.max
-  let modes = buckets |> Seq.filter (fun kv -> kv.Value = maxCount) |> Seq.map (fun kv -> kv.Key * tolerance)
-  Seq.toArray modes |> Array.average |> float32
 
 let nextGen2 (prevPop : Ast.Ast Set) =
   let data = readData ()
@@ -323,34 +280,10 @@ let nextGen2 (prevPop : Ast.Ast Set) =
   let eliteEnc = mkEncoder<Elite []> ()
   File.WriteAllBytes ("./2nd_elite.smoosh", acc |> Array.ofList |> eliteEnc |> Array.ofSeq)  
 
-
 let dec = mkDecoder<EvalResAvgs []> ()
-let res = File.ReadAllBytes "/home/jinn/src/AutoAlpha/AutoAlpha/train_eval_res.smoosh" |> dec |> Array.filter (fun x -> x.Avg > 0.25f)
+let res = File.ReadAllBytes "/home/jinn/src/AutoAlpha/AutoAlpha/train_eval_res.smoosh" |> dec |> Array.filter (fun x -> x.Mode > 0.25f)
 let uniqPop = res |> Array.map (_.Key >> fst) |> Set.ofArray
 nextGen2 uniqPop
-
-let countGen2 () =
-  let files =
-    Directory.EnumerateFiles "./2nd_charts"
-    |> Seq.filter (fun f -> f.EndsWith ".html")
-    |> Seq.map (fun f ->
-      let splitPath = f.Split '/'
-      let name = splitPath[splitPath.Length - 1]
-      let splitName = name.Split '-'
-      let avg = single splitName[0]
-      let horizon = int splitName[1]
-      {| Avg = avg; Horizon = horizon |})
-    |> Seq.groupBy _.Horizon
-    |> Seq.map (fun (k, v) -> k, v |> Seq.toArray |> Array.sortByDescending _.Avg)
-  [
-    for h, v in files |> Seq.sortByDescending fst do
-      Chart.Line ([1..v.Length], v |> Array.map _.Avg, Name= $"%02i{h}")
-  ]
-  |> Chart.combine
-  |> Chart.saveHtml "curves.html"
-
-
-//countGen2 ()
 
 let printUpperTriangular (ns : float32 [] []) =
   for i, ex in ns |> Array.zip [|0..ns.Length-1|] do
@@ -372,14 +305,6 @@ let projCandidate (upperTri : float32 [] []) (n : int) =
       if i = n then ex else ex |> Array.mapi (fun j x -> if i + (j+1) = n then Some x else None) |> Array.choose id
   |] |> Array.collect id
 
-let example = [|
-  [|  1f;2f;3f;4f|]
-  [|     5f;6f;7f|]
-  [|        8f;9f|]
-  [|           10f|]
-  [|              |]
-|]
-
 let toCorrAt (upperTri : float32 [] []) (a : int) (b : int) : float32 =
   if a = b then 1f else if a < b then upperTri[a][b - a - 1] else upperTri[b][a - b - 1]
 
@@ -388,13 +313,6 @@ let upperTriToFull (upperTri : float32 [] []) : float32 [] [] =
     for i in [|0..upperTri.Length-1|] do
       [| for j in [|0..upperTri.Length-1|] do toCorrAt upperTri i j |]      
   |]
-
-[|0..example.Length-1|] |> Array.iter (fun i ->
-  let p = projCandidate example i
-  p |> Array.iter (printf "%0.3f ")
-  printfn "")
-printfn ""
-example |> upperTriToFull |> Array.iter (fun row -> row |> Array.iter (printf "%0.3f "); printfn "")
 
 let genUpperTri (pop : Ast.Ast []) =
   let data = readData ()
