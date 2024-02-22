@@ -317,12 +317,9 @@ let nextGen2 (prevPop : Ast.Ast Set) =
       let res = res |> Array.map (_.Corrs[h])
       let mode = res |> modeWithTolerance 0.001
       if mode > 0.25f && mode <= 1f then
-        acc <- { Ast = prog; Horizon = h; Mode = mode } :: acc
-        let fileName = $"./2nd_charts/{mode}-{h}-{prog}.html"
+        let fileName = $"{mode}-{h}-{prog}"
         printfn $"writing {fileName}!"
-        Chart.Histogram res
-        |> Chart.withTitle $"{prog}"
-        |> Chart.saveHtml fileName))
+        acc <- { Ast = prog; Horizon = h; Mode = mode } :: acc))
   let eliteEnc = mkEncoder<Elite []> ()
   File.WriteAllBytes ("./2nd_elite.smoosh", acc |> Array.ofList |> eliteEnc |> Array.ofSeq)  
 
@@ -524,27 +521,3 @@ let analyzeUpperTri () =
   |> Chart.saveHtml "curves.html"
   
 analyzeUpperTri ()
-
-let pruneFromTopCorr () =
-  let files = Directory.EnumerateFiles "./2nd_charts" |> Seq.filter (fun f -> f.EndsWith ".html") |> Seq.toArray
-  let mutable m : Map<int, Map<string, float>> = Map.empty
-  for f in files do
-    let splitPath = f.Split '/'
-    let splitName = splitPath[splitPath.Length - 1].Split '-'
-    let avg = float splitName[0]
-    let horizon = int splitName[1]
-    let ast = splitName[2].Replace( ".html", "")
-    m <- m |> Map.change horizon (function | None -> Some (Map.empty.Add (ast, avg)) | Some s -> Some (s.Add (ast, avg)))
-
-  let eliteLookup : Map<string, Ast.Ast> = elite |> Array.map (fun e -> $"{e}", e) |> Map.ofArray
-  
-  m |> Seq.iter (fun kv ->
-    printfn $"{kv.Key}:"
-    kv.Value
-    |> Map.toArray
-    |> Array.sortByDescending (fun (e,avg) -> avg * (1. / float eliteLookup[$"{e}"].Size))
-    |> Array.take 10
-    |> Array.iter (fun (k, v) -> printfn $"  {k}: {v}"))
-
-
-//pruneFromTopCorr ()
