@@ -242,7 +242,7 @@ type Elite =
   {
     Ast     : Ast.Ast
     Horizon : int
-    Avg     : float32
+    Mode     : float32
   }
   
 let modeWithTolerance (tolerance: float) (arr: float32 []) =
@@ -315,10 +315,10 @@ let nextGen2 (prevPop : Ast.Ast Set) =
           |})) |> Array.ofSeq
     NextGen._horizons |> Array.iter (fun h ->
       let res = res |> Array.map (_.Corrs[h])
-      let avg = res |> modeWithTolerance 0.1
-      if avg > 0.25f && avg <= 1f then
-        acc <- { Ast = prog; Horizon = h; Avg = avg } :: acc
-        let fileName = $"./2nd_charts/{avg}-{h}-{prog}.html"
+      let mode = res |> modeWithTolerance 0.001
+      if mode > 0.25f && mode <= 1f then
+        acc <- { Ast = prog; Horizon = h; Mode = mode } :: acc
+        let fileName = $"./2nd_charts/{mode}-{h}-{prog}.html"
         printfn $"writing {fileName}!"
         Chart.Histogram res
         |> Chart.withTitle $"{prog}"
@@ -399,25 +399,6 @@ let upperTriToFull (upperTri : float32 [] []) : float32 [] [] =
 printfn ""
 example |> upperTriToFull |> Array.iter (fun row -> row |> Array.iter (printf "%0.3f "); printfn "")
 
-
-let remHighestCorr (upperTri : float32 [] []) : float32 [] [] =
-  let mutable upperTri = upperTri
-  let mutable breaker = false
-  while not breaker do
-    let i, _ =
-      [|0..upperTri.Length-1|]
-      |> Array.map (fun i -> i, projCandidate upperTri i |> Array.average)
-      |> Array.sortByDescending snd
-      |> Array.head
-    printUpperTriangular upperTri
-    upperTri <- filterCandidate upperTri i
-    let avgCorr =
-      [|0..upperTri.Length-1|]
-      |> Array.map (fun i -> projCandidate upperTri i |> Array.average)
-      |> Array.average    
-    if avgCorr < 0.85f then breaker <- true
-  upperTri
-  
 let genUpperTri (pop : Ast.Ast []) =
   let data = readData ()
   printfn $"{pop.Length}"
@@ -457,25 +438,23 @@ let genUpperTri (pop : Ast.Ast []) =
       let mA = m[i]
       [|i+1..ssas.Length-1|] |> Array.map (fun j ->
         let mB = m[j]
-        data |> PSeq.map (fun data ->
+        data |> PSeq.collect (fun data ->
           let mA, mB = mA[data.Ticker], mB[data.Ticker]
-          data.Dates |> Array.map (fun d -> toCorr mA[d] mB[d]) |> Array.average)
-        |> PSeq.average))
+          data.Dates |> Array.map (fun d -> toCorr mA[d] mB[d]))
+        |> Seq.toArray
+        |> modeWithTolerance 0.001))
   File.WriteAllBytes ("./upperTri.smoosh", mkEncoder<float32 [] []> () avgs |> Array.ofSeq)
 
 let eliteDec = mkDecoder<Elite []> ()
 let fullInfo = File.ReadAllBytes "/home/jinn/src/AutoAlpha/AutoAlpha/2nd_elite.smoosh" |> eliteDec
-let fullInfoWAvgs =
-  fullInfo
-  |> Array.groupBy _.Ast
-  |> Array.map (fun (k, v) -> {| Ast = k; Avg = v |> Array.map _.Avg |> Array.average |})
-let m = fullInfoWAvgs |> Array.map (fun i -> i.Ast, i.Avg) |> Map.ofArray
+let fullInfoFor58 = fullInfo |> Array.filter (fun x -> x.Horizon = 58)
+let m = fullInfoFor58 |> Array.map (fun i -> i.Ast, i.Mode) |> Map.ofArray
 let elite =
-  fullInfoWAvgs
-  |> Array.sortByDescending _.Avg
+  fullInfoFor58
+  |> Array.sortByDescending _.Mode
   |> Array.map _.Ast
 
-//genUpperTri elite
+genUpperTri elite
 
 let analyzeUpperTri () =
   let mutable minsAcc = []
