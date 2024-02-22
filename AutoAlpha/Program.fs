@@ -258,7 +258,7 @@ let nextGen2 (prevPop : Ast.Ast Set) =
       let TAKE = int (SPLIT * float data.Count)
       let trainDates = data |> Map.keys |> Seq.sort |> Seq.take TAKE |> Seq.toArray
       let trainData = trainDates |> Array.map (fun d -> d, data[d])
-      (ticker
+      ( ticker
       , trainData |> Array.map (fun (d, data) ->
           let prices = data["AvgPrices"]
           d,
@@ -370,13 +370,13 @@ let example = [|
   [|              |]
 |]
 
+let toCorrAt (upperTri : float32 [] []) (a : int) (b : int) : float32 =
+  if a = b then 1f else if a < b then upperTri[a][b - a - 1] else upperTri[b][a - b - 1]
+
 let upperTriToFull (upperTri : float32 [] []) : float32 [] [] =
   [|
     for i in [|0..upperTri.Length-1|] do
-      [|
-        for j in [|0..upperTri.Length-1|] do
-          if i = j then 1f else if i < j then upperTri[i][j - i - 1] else upperTri[j][i - j - 1]
-      |]      
+      [| for j in [|0..upperTri.Length-1|] do toCorrAt upperTri i j |]      
   |]
 
 [|0..example.Length-1|] |> Array.iter (fun i ->
@@ -457,52 +457,90 @@ type EliteOld =
   }
 
 let eliteDec = mkDecoder<EliteOld []> ()
-let elite = File.ReadAllBytes "/home/jinn/src/AutoAlpha/AutoAlpha/2nd_elite.smoosh" |> eliteDec |> Array.map _.Ast |> Set.ofArray |> Set.toArray
+let fullInfo = File.ReadAllBytes "/home/jinn/src/AutoAlpha/AutoAlpha/2nd_elite.smoosh" |> eliteDec
+let fullInfoWAvgs =
+  fullInfo
+  |> Array.groupBy _.Ast
+  |> Array.map (fun (k, v) -> {| Ast = k; Avg = v |> Array.map _.Avg |> Array.average |})
+let m = fullInfoWAvgs |> Array.map (fun i -> i.Ast, i.Avg) |> Map.ofArray
+let elite =
+  fullInfoWAvgs
+  |> Array.sortByDescending _.Avg
+  |> Array.map _.Ast
 
 //genUpperTri elite
 
 let analyzeUpperTri () =
   let mutable elite = elite
+  let mutable idxs = [|0..elite.Length-1|]
   printfn $"{elite.Length}"
   let mutable upperTri = File.ReadAllBytes "/home/jinn/src/AutoAlpha/AutoAlpha/upperTri.smoosh" |> mkDecoder<float32 [] []> ()
-  let full = upperTriToFull upperTri
   let names = elite |> Array.map (fun e -> $"{e}")
-  Chart.Heatmap (full, rowNames=names, colNames=names)
+  Chart.Heatmap (upperTriToFull upperTri, rowNames=names, colNames=names)
   |> Chart.withSize (1500, 1500)
   |> Chart.saveHtml "./full.html"
   printfn $"{upperTri.Length}"
   let mutable breaker = false
   while not breaker do
     let res =
-      [|0..upperTri.Length-1|]
-      |> PSeq.map (fun i ->
+      [|0..upperTri.Length-1|] |> PSeq.map (fun i ->
         let res = projCandidate upperTri i |> Array.map (fun n -> if Single.IsNaN n || Single.IsInfinity n then 1f else n)
         i,
-        if res.Length = 0 then 1f
-        else
+        if res.Length = 0 then 1f else
           res
           |> Array.sortDescending
-          |> Array.truncate (elite.Length / 10)
-          |> Array.average)
+          |> Array.truncate (int (sqrt (float elite.Length)))
+          |> Array.average
+          |> fun a ->
+            let ind = elite[i]
+            let avg = m[ind]
+            let avg = if Single.IsNaN avg || Single.IsInfinity avg then 0f else avg
+            [|a; 1f - avg; 1f - (1f / float32 ind.Size)|] |> Array.average)
       |> PSeq.sortBy snd
       |> Array.ofSeq
       |> Array.rev
-      |> Array.truncate 5
+    let avgs = res |> Array.map snd
+    printfn $"{elite.Length}: {avgs |> Array.average}, {avgs |> Array.min}, {avgs |> Array.max}"
+    let res = res |> Array.truncate 5
     res |> Array.iter (fun (i, avg) ->
       printfn $"%03i{i}: %0.3f{avg}"
       printfn $"{elite[i]}")
     let i, avg = res |> Array.head
     printfn $"removing {i}, {elite[i]}"
     printfn ""
-    if avg < 0.85f then breaker <- true
+    if avg < 0.7f then breaker <- true
     upperTri <- filterCandidate upperTri i
     elite <- elite |> Array.mapi (fun j x -> if i = j then None else Some x) |> Array.choose id
+    idxs <- idxs |> Array.mapi (fun j x -> if i = j then None else Some x) |> Array.choose id
   elite |> Array.iter (fun x -> printfn $"{x}")
   printfn $"{elite.Length}"
-  let names = elite |> Array.map (fun e -> $"{e}")
+  let names = elite |> Array.map (fun e -> $"%0.3f{m[e]}-{e}")
   Chart.Heatmap (upperTriToFull upperTri, rowNames=names, colNames=names)
   |> Chart.withSize (1500, 1500)
   |> Chart.saveHtml "./pruned.html"
-
   
 analyzeUpperTri ()
+
+let pruneFromTopCorr () =
+  let files = Directory.EnumerateFiles "./2nd_charts" |> Seq.filter (fun f -> f.EndsWith ".html") |> Seq.toArray
+  let mutable m : Map<int, Map<string, float>> = Map.empty
+  for f in files do
+    let splitPath = f.Split '/'
+    let splitName = splitPath[splitPath.Length - 1].Split '-'
+    let avg = float splitName[0]
+    let horizon = int splitName[1]
+    let ast = splitName[2].Replace( ".html", "")
+    m <- m |> Map.change horizon (function | None -> Some (Map.empty.Add (ast, avg)) | Some s -> Some (s.Add (ast, avg)))
+
+  let eliteLookup : Map<string, Ast.Ast> = elite |> Array.map (fun e -> $"{e}", e) |> Map.ofArray
+  
+  m |> Seq.iter (fun kv ->
+    printfn $"{kv.Key}:"
+    kv.Value
+    |> Map.toArray
+    |> Array.sortByDescending (fun (e,avg) -> avg * (1. / float eliteLookup[$"{e}"].Size))
+    |> Array.take 10
+    |> Array.iter (fun (k, v) -> printfn $"  {k}: {v}"))
+
+
+//pruneFromTopCorr ()
