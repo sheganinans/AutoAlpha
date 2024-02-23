@@ -27,13 +27,10 @@ let client = new AmazonS3Client (credentials, config)
 
 
 let download () =
-  let tickers =
-    Directory.GetFiles "/home/jinn/src/AutoAlpha/AutoAlpha/train_eval_res"
-    |> Array.filter (_.EndsWith(".smoosh"))
-    |> Array.map (fun x -> let s = x.Split '/' in s[s.Length - 1].Split('.')[0])
-  
+  let tickers = File.ReadAllLines "/home/jinn/src/AutoAlpha/AutoAlpha/tickers.txt" |> Array.filter (fun x -> x <> "")
+
   let dates = [|0..(4*30)|] |> Array.map (fun i -> DateTime(2022,1,1).AddDays(i).ToString("yyyy-MM-dd"))
-  
+
   tickers |> PSeq.iter (fun ticker ->
     printfn $"{ticker}"
     async {
@@ -44,6 +41,10 @@ let download () =
         if not (Directory.Exists $"./full_data/{ticker}") then Directory.CreateDirectory $"./full_data/{ticker}" |> ignore
         try
           let! rsp = downloadReq |> client.GetObjectAsync |> Async.AwaitTask
-          do! rsp.WriteResponseStreamToFileAsync ($"./full_data/{downloadReq.Key}", true, CancellationToken.None) |> Async.AwaitTask
+          do! rsp.WriteResponseStreamToFileAsync
+                ( filePath= $"./full_data/{downloadReq.Key}"
+                , append=false
+                , cancellationToken=CancellationToken.None
+                ) |> Async.AwaitTask
         with _ -> ()
     } |> Async.RunSynchronously)

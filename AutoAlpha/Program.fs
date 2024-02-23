@@ -29,6 +29,10 @@ let saveData (data : TickerData) =
   let enc = mkEncoder<TickerData> ()
   File.WriteAllBytes ("./data.smoosh", (enc data |> Array.ofSeq))
 
+Downloader.download ()
+
+readFiles "/home/jinn/src/AutoAlpha/AutoAlpha/full_data" |> saveData
+
 type Data =
   {
     Date : DateTime
@@ -145,39 +149,41 @@ let train_old () =
   //
   data |> PSeq.iter (fun kv ->
     let ticker = kv.Key
-    let data = kv.Value
-    if not (Directory.Exists $"./charts/{ticker}") then Directory.CreateDirectory $"./charts/{ticker}" |> ignore
-    let SPLIT = 0.8
-    let TAKE = int (SPLIT * float data.Count)
-    let trainDates = data |> Map.keys |> Seq.sort |> Seq.take TAKE |> Seq.toArray
-    //let testDates  = data |> Map.keys |> Seq.sort |> Seq.skip TAKE |> Seq.toArray
-    let trainData = trainDates |> Array.map (fun d -> d, data[d])
-    //let testData = testDates |> Array.map (fun d -> d, data[d])
-    let retHorizons = NextGen._horizons
-    let trainRets =
-      trainData |> Array.map (fun (d, data) ->
-        let prices = data["AvgPrices"]
-        d,
-        (retHorizons |> Array.map (fun h ->
-          h, prices |> Array.windowed h |> Array.map (fun r -> (r[h-1] - r[0]) / r[0])))
-        |> Map.ofArray) |> Map.ofArray
-    printfn $"eval: {ticker}"
-    let res =
-      trainData |> Array.map (fun d ->
-        let date, data = d
-        let res = SSASetEval.eval (data |> Seq.head |> _.Value.Length) {Refs = data} prog
-        res |> Array.mapi (fun i r ->
-          {
-            Ticker = ticker
-            Date = date
-            Ast = pop[i]
-            Corrs = retHorizons |> Array.map (fun h ->
-              let hs = trainRets[date].[h]
-              h, toCorr (r |> Array.take hs.Length) hs) |> Map.ofArray
-          }))
-    File.WriteAllBytes ($"./train_eval_res/{ticker}.smoosh", enc res |> Array.ofSeq))
+    let file = $"./train_eval_res/{ticker}.smoosh"
+    if not (File.Exists file) then
+      let data = kv.Value
+      if not (Directory.Exists $"./charts/{ticker}") then Directory.CreateDirectory $"./charts/{ticker}" |> ignore
+      let SPLIT = 0.8
+      let TAKE = int (SPLIT * float data.Count)
+      let trainDates = data |> Map.keys |> Seq.sort |> Seq.take TAKE |> Seq.toArray
+      //let testDates  = data |> Map.keys |> Seq.sort |> Seq.skip TAKE |> Seq.toArray
+      let trainData = trainDates |> Array.map (fun d -> d, data[d])
+      //let testData = testDates |> Array.map (fun d -> d, data[d])
+      let retHorizons = NextGen._horizons
+      let trainRets =
+        trainData |> Array.map (fun (d, data) ->
+          let prices = data["AvgPrices"]
+          d,
+          (retHorizons |> Array.map (fun h ->
+            h, prices |> Array.windowed h |> Array.map (fun r -> (r[h-1] - r[0]) / r[0])))
+          |> Map.ofArray) |> Map.ofArray
+      printfn $"eval: {ticker}"
+      let res =
+        trainData |> Array.map (fun d ->
+          let date, data = d
+          let res = SSASetEval.eval (data |> Seq.head |> _.Value.Length) {Refs = data} prog
+          res |> Array.mapi (fun i r ->
+            {
+              Ticker = ticker
+              Date = date
+              Ast = pop[i]
+              Corrs = retHorizons |> Array.map (fun h ->
+                let hs = trainRets[date].[h]
+                h, toCorr (r |> Array.take hs.Length) hs) |> Map.ofArray
+            }))
+      File.WriteAllBytes (file, enc res |> Array.ofSeq))
 
-train_old ()
+//train_old ()
 
 type EvalResAvgs =
   { Key : Ast.Ast * int; Value: float32 []; Mode : float32 }
