@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="Downloader.fs" />
     <Compile Include="Ast.fs" />
     <Compile Include="Numerical.fs" />
     <Compile Include="ArraySegmentUtils.fs" />
@@ -22,6 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="AWSSDK.S3" Version="3.7.305.28" />
     <PackageReference Include="FSharp.Collections.ParallelSeq" Version="1.2.0" />
     <PackageReference Include="FSharp.Core.Faster" Version="1.0.0-pre" />
     <PackageReference Include="K4os.Compression.LZ4.Streams" Version="1.3.7-beta" />
