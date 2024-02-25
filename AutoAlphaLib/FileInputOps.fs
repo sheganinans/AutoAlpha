@@ -20,7 +20,9 @@ let readData () =
 
 let saveData (data : TickerData) =
   let enc = mkEncoder<TickerData> ()
-  File.WriteAllBytes ("./data.smoosh", (enc data |> Array.ofSeq))
+  use fs = new FileStream ("./data.smoosh", FileMode.Create, FileAccess.Write)
+  enc data |> Seq.iter fs.WriteByte
+  fs.Flush ()
 
 let toMinutely (f : string) =
   use source = LZ4Stream.Decode (File.OpenRead f)
@@ -69,12 +71,13 @@ let toMinutely (f : string) =
     let priceVolatility  = Array.create n 0f
     let volumeVolatility = Array.create n 0f
     let priceVolumeTrend = Array.create n 0f
+    let minMaxAccel      = Array.create n 0f
     let priceAccel       = Array.create n 0f
     let volumeAccel      = Array.create n 0f
+    let minMaxMomentum   = Array.create n 0f
     let priceMomentum    = Array.create n 0f
     let volumeMomentum   = Array.create n 0f
     let priceVolumeMomen = Array.create n 0f
-    
     
     let mutable currTime = TimeSpan (9, 30, 0)
     let mutable i = 0
@@ -110,7 +113,7 @@ let toMinutely (f : string) =
           askSizeAvgs[j]      <- askSizes |> Array.map float |> Array.average |> float32
           askPriceDiff[j]     <- (prices, asks) ||> Array.map2 (fun p a -> a - p) |> Array.average |> float32
           spreadAvgs[j]       <- (asks, bids) ||> Array.map2 (fun a b -> a - b) |> Array.average |> float32
-          minMaxDiff[j]       <- (prices |> Array.max) - (prices |> Array.min) |> float32
+          minMaxDiff[j]       <- let min = prices |> Array.min in ((prices |> Array.max) - min) / min |> float32
           priceChange[j]      <- (prices[0] - prices[prices.Length-1]) / prices[prices.Length-1]
           volumeChange[j]     <- (sizes[0] - sizes[sizes.Length-1]) / sizes[sizes.Length-1]
           spreadDelta[j]      <- (asks[0] - bids[0]) - (asks[asks.Length-1] - bids[bids.Length-1])
@@ -118,10 +121,12 @@ let toMinutely (f : string) =
           volumeVolatility[j] <- (sizes |> Array.map (fun p -> p - volumes[j]) |> Array.map (fun p -> p * p) |> Array.sum) / float32 sizes.Length
           priceVolumeTrend[j] <- priceChange[j] * volumeChange[j]
           if j <> 0 then
-            priceAccel[j]       <- priceChange[j-1] - priceChange[j]
-            volumeAccel[j]      <- volumeChange[j-1] - volumeChange[j]
-            priceMomentum[j]    <- priceChange[j-1] - priceChange[j]
-            volumeMomentum[j]   <- volumeAccel[j-1] - volumeAccel[j]
+            minMaxAccel[j]      <- minMaxDiff[j] - minMaxDiff[j-1]
+            priceAccel[j]       <- priceChange[j] - priceChange[j-1]
+            volumeAccel[j]      <- volumeChange[j] - volumeChange[j-1]
+            minMaxMomentum[j]   <- minMaxDiff[j] - minMaxDiff[j-1]
+            priceMomentum[j]    <- priceChange[j] - priceChange[j-1]
+            volumeMomentum[j]   <- volumeAccel[j] - volumeAccel[j-1]
             priceVolumeMomen[j] <- priceMomentum[j] * volumeMomentum[j]
         else if j = 0 then noPrev () else prev j
         currTime <- currTime.Add (TimeSpan (0, 1, 0))
@@ -146,8 +151,10 @@ let toMinutely (f : string) =
         .Add("PriceVolatility", priceVolatility)
         .Add("VolumeVolatility", volumeVolatility)
         .Add("PriceVolumeTrend", priceVolumeTrend)
+        .Add("MinMaxAccel", minMaxAccel)
         .Add("PriceAccel", priceAccel)
         .Add("VolumeAccel", volumeAccel)
+        .Add("MinMaxMomentum", minMaxMomentum)
         .Add("PriceMomentum", priceMomentum)
         .Add("VolumeMomentum", volumeMomentum)
         .Add("PriceVolumeMomentum", priceVolumeMomen)
@@ -162,21 +169,3 @@ let readFiles (root : string) : TickerData =
     let data = files |> Array.map toMinutely
     ticker, data |> Seq.choose id |> Map.ofSeq)
   |> Map.ofSeq
-
-let returnsByHorizon =
-  readData () |> PSeq.map (fun kv ->
-    let ticker = kv.Key
-    let data = kv.Value
-    let SPLIT = 0.8
-    let TAKE = int (SPLIT * float data.Count)
-    let trainDates = data |> Map.keys |> Seq.sort |> Seq.take TAKE |> Seq.toArray
-    let trainData = trainDates |> Array.map (fun d -> d, data[d])
-    ( ticker
-    , trainData |> Array.map (fun (d, data) ->
-        let prices = data["AvgPrices"]
-        d,
-        (NextGen._horizons |> Array.map (fun h ->
-          h, prices |> Array.windowed h |> Array.map (fun r -> (r[h-1] - r[0]) / r[0])))
-        |> Map.ofArray) |> Map.ofArray
-    ))
-    |> Seq.toArray

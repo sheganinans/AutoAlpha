@@ -37,6 +37,17 @@ type AggFn =
   | Variance
   | Norm
   | SumOfSquares
+  // | StdDev
+  // | Skew
+  // | Kurtosis
+  // | Entropy
+  // | Mode
+  // | Median
+  // | Percentile
+  // | Rank
+  // | RankAsc
+  // | RankDesc
+  // | RankPct
 
 type Agg2Fn =
   | Correlation
@@ -69,12 +80,6 @@ type Ast =
   | Math2   of {| Fn :   Math2Fn; F : float32; A : Ast; B : Ast |}
   | Agg     of {| Fn :     AggFn; N :  uint32; A : Ast          |}
   | Agg2    of {| Fn :    Agg2Fn; N :  uint32; A : Ast; B : Ast |}
-  // | LinRegFn  of {| Fn : LinRegFn;  N : int;   A : Ast |}
-  // | FFT of int * Ast
-  // | Wavelet of int * Ast 
-  // | DemeanedBy of Ast * Ast []
-  // | Case of (Ast * Ast) []
-  // | CustomFn of (Ast [] -> float)
   
   override this.ToString () =
     match this with

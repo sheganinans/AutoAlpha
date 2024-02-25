@@ -1,15 +1,16 @@
 ﻿open System
 open System.IO
-open AutoAlphaLib
-open AutoAlphaLib.Evolution
-open AutoAlphaLib.FileInputOps
+
 open FSharp.Collections.ParallelSeq
 open Smoosh.Encoder
 open Smoosh.Decoder
 
+open AutoAlphaLib
+open AutoAlphaLib.FeatureElimination
+
 //Downloader.download ()
 
-readFiles "/home/jinn/src/AutoAlpha/AutoAlpha/full_data" |> saveData
+//readFiles "/home/jinn/src/AutoAlpha/AutoAlpha/full_data" |> saveData
 
 type EvalRes =  
   {
@@ -53,3 +54,5 @@ let eval_stats () =
 // let res = File.ReadAllBytes "/home/jinn/src/AutoAlpha/AutoAlpha/train_eval_res.smoosh" |> dec |> Array.filter (fun x -> x.Mode > 0.25f)
 // let uniqPop = res |> Array.map (_.Key >> fst) |> Set.ofArray
 //nextGen2 uniqPop
+
+Evolution.run () |> Array.iter (printfn "%A")
