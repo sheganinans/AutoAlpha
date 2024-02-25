@@ -2,17 +2,15 @@
 open System.IO
 open AutoAlphaLib
 open AutoAlphaLib.Evolution
-open AutoAlphaLib.SSAEval
+open AutoAlphaLib.FileInputOps
 open FSharp.Collections.ParallelSeq
-open Plotly.NET
 open Smoosh.Encoder
 open Smoosh.Decoder
 
 //Downloader.download ()
 
-//readFiles "/home/jinn/src/AutoAlpha/AutoAlpha/full_data" |> saveData
+readFiles "/home/jinn/src/AutoAlpha/AutoAlpha/full_data" |> saveData
 
-  
 type EvalRes =  
   {
     Ast: Ast.Ast
@@ -50,74 +48,8 @@ let eval_stats () =
   let encAst = mkEncoder<EvalResAvgs []> ()
   File.WriteAllBytes ("./train_eval_res.smoosh", encAst res |> Array.ofSeq)
   
-//eval_stats ()
 
-let nextGen2 (prevPop : Ast.Ast Set) =
-  let data = readData ()
-  let prevPop = prevPop |> Set.toArray
-  let pop = prevPop |> NextGen.nextGen |> Set.ofSeq |> Set.toArray
-  printfn $"{pop.Length}"
-  let returnsByHorizon =
-    data |> PSeq.map (fun kv ->
-      let ticker = kv.Key
-      let data = kv.Value
-      let SPLIT = 0.8
-      let TAKE = int (SPLIT * float data.Count)
-      let trainDates = data |> Map.keys |> Seq.sort |> Seq.take TAKE |> Seq.toArray
-      let trainData = trainDates |> Array.map (fun d -> d, data[d])
-      ( ticker
-      , trainData |> Array.map (fun (d, data) ->
-          let prices = data["AvgPrices"]
-          d,
-          (NextGen._horizons |> Array.map (fun h ->
-            h, prices |> Array.windowed h |> Array.map (fun r -> (r[h-1] - r[0]) / r[0])))
-          |> Map.ofArray) |> Map.ofArray
-      ))
-      |> Seq.toArray
-  let data =
-    data |> Seq.map (fun kv ->
-      let ticker = kv.Key
-      let data = kv.Value
-      let SPLIT = 0.8
-      let TAKE = int (SPLIT * float data.Count)
-      let trainDates = data |> Map.keys |> Seq.sort |> Seq.take TAKE |> Seq.toArray
-      let trainRets = returnsByHorizon |> Array.find (fun (t, _) -> t = ticker) |> snd
-      let trainData = trainDates |> Array.map (fun d -> d, data[d]) |> Map.ofArray
-      {| Ticker = ticker; Rets = trainRets; Refs = trainData |})
-  printfn $"returnsByHorizon: {returnsByHorizon.Length}"
-  let start = DateTime.Now
-  let mutable acc = []
-  pop |> Seq.iteri (fun i prog ->
-    if i <> 0 then
-      let perc = 100. * (float i / float pop.Length)
-      let timeLeftEstimate = (DateTime.Now - start) * ((100. - perc) / perc)
-      do printfn $"{timeLeftEstimate}: {prog}"
-    let ssa = compile prog
-    let res =
-      data |> PSeq.collect (fun kv ->
-        let trainRets = kv.Rets
-        let refsByDay = kv.Refs
-        refsByDay |> Seq.map (fun kv ->
-          let refs = kv.Value
-          let len = refs |> Seq.head |> _.Value.Length
-          let res = eval len {Refs = refs} ssa
-          let trainRets = trainRets[kv.Key]
-          {|
-            Corrs = NextGen._horizons |> Array.map (fun h ->
-              let hs = trainRets[h]
-              h, toCorr (res |> Array.take hs.Length) hs) |> Map.ofArray
-          |})) |> Array.ofSeq
-    NextGen._horizons |> Array.iter (fun h ->
-      let res = res |> Array.map (_.Corrs[h])
-      let mode = res |> modeWithTolerance 0.001
-      if mode > 0.25f && mode <= 1f then
-        let fileName = $"{mode}-{h}-{prog}"
-        printfn $"writing {fileName}!"
-        acc <- { Ast = prog; Horizon = h; Mode = mode } :: acc))
-  let eliteEnc = mkEncoder<Elite []> ()
-  File.WriteAllBytes ("./2nd_elite.smoosh", acc |> Array.ofList |> eliteEnc |> Array.ofSeq)  
-
-let dec = mkDecoder<EvalResAvgs []> ()
-let res = File.ReadAllBytes "/home/jinn/src/AutoAlpha/AutoAlpha/train_eval_res.smoosh" |> dec |> Array.filter (fun x -> x.Mode > 0.25f)
-let uniqPop = res |> Array.map (_.Key >> fst) |> Set.ofArray
-nextGen2 uniqPop
+// let dec = mkDecoder<EvalResAvgs []> ()
+// let res = File.ReadAllBytes "/home/jinn/src/AutoAlpha/AutoAlpha/train_eval_res.smoosh" |> dec |> Array.filter (fun x -> x.Mode > 0.25f)
+// let uniqPop = res |> Array.map (_.Key >> fst) |> Set.ofArray
+//nextGen2 uniqPop
